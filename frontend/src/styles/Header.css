@@ -1,0 +1,70 @@
+.ts-header { position: relative; z-index: 20; background: #a91f26; color: #fff; box-shadow: 0 2px 12px rgba(31, 20, 20, .12); }
+.ts-header__inner { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 28px; }
+.ts-header__brand { display: inline-flex; align-items: center; gap: 10px; color: #fff !important; text-decoration: none !important; font-size: 20px; font-weight: 800; letter-spacing: .2px; white-space: nowrap; }
+.ts-header__brand:hover { color: #ffe3a1 !important; }
+.ts-header__brand-icon { width: 36px; height: 36px; display: grid; place-items: center; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); border-radius: 10px; font-size: 20px; }
+.ts-header__search { display: flex; align-items: center; width: min(360px, 34vw); min-width: 220px; height: 44px; background: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 9px; overflow: hidden; }
+.ts-header__search input { flex: 1; width: 100%; min-width: 0; height: 100%; padding: 0 14px; color: #292929; border: 0; outline: 0; background: transparent; }
+.ts-header__search input::placeholder { color: #858585; }
+.ts-header__search button { width: 48px; height: 100%; border: 0; background: #fff; color: #a91f26; font-size: 18px; cursor: pointer; }
+.ts-header__search button:hover { background: #fff3f3; }
+
+.ts-header__actions { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: nowrap; }
+.ts-header__actions a,
+.ts-header__actions .ts-header__user-name,
+.ts-header__actions .ts-header__logout-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #fff !important;
+  text-decoration: none !important;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.ts-header__actions a:hover,
+.ts-header__actions .ts-header__logout-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #ffe3a1 !important;
+}
+
+.ts-header__user-name {
+  max-width: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.34);
+  cursor: default;
+}
+
+.ts-header__logout-btn {
+  cursor: pointer;
+}
+
+.ts-category-nav { background: #86171d; color: #fff; }
+.ts-category-nav__inner { min-height: 42px; display: flex; align-items: center; gap: 32px; overflow-x: auto; }
+.ts-category-nav a { display: inline-flex; align-items: center; gap: 7px; color: rgba(255,255,255,.94) !important; text-decoration: none !important; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.ts-category-nav a:first-child { color: #ffe08a !important; font-weight: 700; }
+.ts-category-nav a:hover { color: #fff !important; text-decoration: underline !important; }
+
+@media (max-width: 991px) {
+  .ts-header__inner { flex-wrap: wrap; padding-top: 14px; padding-bottom: 14px; gap: 14px 20px; }
+  .ts-header__search { order: 3; width: 100%; flex: 1 0 100%; }
+  .ts-header__actions { margin-left: auto; gap: 8px; }
+}
+
+@media (max-width: 575px) {
+  .ts-header__brand { font-size: 17px; }
+  .ts-header__actions { width: 100%; justify-content: space-between; margin: 0; gap: 6px; overflow-x: auto; }
+  .ts-header__actions a,
+  .ts-header__actions .ts-header__user-name,
+  .ts-header__actions .ts-header__logout-btn { padding: 6px 9px; font-size: 12px; }
+  .ts-header__user-name { max-width: 105px; }
+  .ts-category-nav__inner { gap: 22px; }
+}

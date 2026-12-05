@@ -1,0 +1,12 @@
+.ts-footer { margin-top: 52px; padding: 42px 0 18px; color: #d8dce5; background: #171c27; }
+.ts-footer__main { display: grid; grid-template-columns: 1.5fr .8fr 1.2fr; gap: 38px; padding-bottom: 30px; }
+.ts-footer__brand { display: inline-block; margin-bottom: 12px; color: #fff !important; font-size: 22px; font-weight: 800; text-decoration: none !important; }
+.ts-footer p { max-width: 360px; margin: 0; color: #aeb5c2; font-size: 14px; line-height: 1.7; }
+.ts-footer__links, .ts-footer__contact { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; font-size: 13px; }
+.ts-footer__links strong, .ts-footer__contact strong { margin-bottom: 4px; color: #fff; font-size: 14px; }
+.ts-footer__links a { color: #c6ccd7 !important; text-decoration: none !important; }
+.ts-footer__links a:hover { color: #fff !important; }
+.ts-footer__contact span { color: #c6ccd7; }
+.ts-footer__bottom { display: flex; justify-content: space-between; gap: 15px; padding-top: 17px; border-top: 1px solid rgba(255,255,255,.12); color: #919baa; font-size: 11px; }
+@media (max-width: 767px) { .ts-footer__main { grid-template-columns: 1fr 1fr; gap: 28px 20px; } .ts-footer__main > div:first-child { grid-column: 1 / -1; } .ts-footer__bottom { flex-direction: column; } }
+@media (max-width: 420px) { .ts-footer__main { grid-template-columns: 1fr; } .ts-footer__main > div:first-child { grid-column: auto; } }

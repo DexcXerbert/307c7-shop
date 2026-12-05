@@ -1,0 +1,106 @@
+@keyframes xmasSnowfall {
+    0% {
+        transform: translate3d(0, -10vh, 0) rotate(0deg);
+    }
+    50% {
+        transform: translate3d(var(--xmas-drift, 16px), 50vh, 0) rotate(180deg);
+    }
+    100% {
+        transform: translate3d(0, 108vh, 0) rotate(360deg);
+    }
+}
+
+@keyframes xmasTwinkle {
+    0%, 100% {
+        opacity: 0.45;
+        transform: scale(0.92);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.08);
+    }
+}
+
+/* Lớp tuyết rơi toàn trang */
+.xmas-snow-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 999;
+    overflow: hidden;
+}
+
+.xmas-flake {
+    position: absolute;
+    top: -24px;
+    color: #ffffff;
+    text-shadow: 0 0 8px rgba(255, 255, 255, 0.75);
+    animation-name: xmasSnowfall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    user-select: none;
+}
+
+/* Dải đèn Giáng sinh */
+.xmas-lights {
+    position: sticky;
+    top: 0;
+    z-index: 1020;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 4px 12px 6px;
+    background: linear-gradient(90deg, #1b3b2b 0%, #2a1114 50%, #1b3b2b 100%);
+    border-bottom: 1px solid rgba(255, 214, 102, 0.28);
+    pointer-events: none;
+}
+
+.xmas-bulb {
+    width: 9px;
+    height: 12px;
+    border-radius: 50% 50% 45% 45%;
+    animation: xmasTwinkle 1.6s ease-in-out infinite;
+}
+
+.xmas-bulb--red {
+    background: #ff4d4f;
+    box-shadow: 0 0 10px #ff4d4f;
+}
+
+.xmas-bulb--gold {
+    background: #ffd666;
+    box-shadow: 0 0 10px #ffd666;
+}
+
+.xmas-bulb--green {
+    background: #52c41a;
+    box-shadow: 0 0 10px #52c41a;
+}
+
+.xmas-bulb--ice {
+    background: #bae7ff;
+    box-shadow: 0 0 10px #bae7ff;
+}
+
+/* Điểm nhấn Giáng sinh nhẹ cho Hero & thẻ sản phẩm */
+.hero-section .hero-content {
+    border: 1px solid rgba(255, 214, 102, 0.35);
+    box-shadow: 0 18px 42px rgba(125, 17, 24, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.product-card {
+    border: 1px solid rgba(180, 40, 50, 0.12);
+}
+
+.product-card:hover {
+    border-color: rgba(212, 175, 55, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .xmas-snow-layer {
+        display: none;
+    }
+    .xmas-bulb {
+        animation: none !important;
+    }
+}

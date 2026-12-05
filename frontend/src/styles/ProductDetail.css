@@ -1,0 +1,105 @@
+@keyframes reindeerHop {
+  0%, 100% {
+    transform: translateY(0) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(4deg);
+  }
+}
+
+@keyframes sparklePulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+.reindeer-back-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: linear-gradient(120deg, #fff8f8 0%, #fffdf5 55%, #f4fbf7 100%);
+  border: 1.5px solid rgba(185, 28, 28, 0.22);
+  box-shadow: 0 8px 22px rgba(153, 27, 27, 0.08);
+}
+
+.reindeer-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid rgba(185, 28, 28, 0.22);
+  color: #8b151d;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.reindeer-back-link:hover {
+  background: #8b151d;
+  color: #ffffff;
+  transform: translateX(-2px);
+  box-shadow: 0 6px 14px rgba(139, 21, 29, 0.2);
+}
+
+.reindeer-back-arrow {
+  font-weight: 800;
+  transition: transform 0.2s ease;
+}
+
+.reindeer-back-link:hover .reindeer-back-arrow {
+  transform: translateX(-3px);
+}
+
+.reindeer-badge-frame {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #8b151d 0%, #b91c1c 100%);
+  color: #ffe58f;
+  border: 1px solid rgba(255, 214, 102, 0.55);
+  box-shadow: 0 4px 12px rgba(139, 21, 29, 0.18);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.reindeer-mascot {
+  font-size: 1.25rem;
+  line-height: 1;
+  animation: reindeerHop 1.8s ease-in-out infinite;
+}
+
+.reindeer-sparkle {
+  color: #ffd666;
+  animation: sparklePulse 1.5s ease-in-out infinite;
+}
+
+.detail-image-card {
+  padding: 20px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.05);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reindeer-mascot,
+  .reindeer-sparkle,
+  .reindeer-back-link,
+  .reindeer-back-arrow {
+    animation: none !important;
+    transition: none !important;
+  }
+}
