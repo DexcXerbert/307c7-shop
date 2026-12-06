@@ -182,13 +182,7 @@ WHERE id > 0
   AND image NOT LIKE '/%'
   AND image NOT LIKE 'http%';
 
--- ==========================================
--- 4. CẬP NHẬT QUYỀN ADMIN (NẾU TÀI KHOẢN ĐÃ TỒN TẠI)
--- ==========================================
-UPDATE users
-SET role = 'admin'
-WHERE id > 0
-  AND email = 'vinhbui11072007@gmail.com';
+
 
 -- ==========================================
 -- 5. KIỂM TRA DỮ LIỆU SAU KHI CHẠY
@@ -201,5 +195,3 @@ SELECT * FROM orders ORDER BY id DESC;
 SELECT * FROM order_items ORDER BY id DESC;
 
 SELECT id, full_name, email, role FROM users;
-
-UPDATE users SET role = 'admin' WHERE id = 1;
