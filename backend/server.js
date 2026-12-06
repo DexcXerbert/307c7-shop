@@ -2,6 +2,7 @@
 // 1. IMPORT EXPRESS & CONFIG
 // ==================================
 const express = require("express");
+const path = require("path");
 require("dotenv").config();
 const db = require("./config/database");
 
@@ -121,16 +122,32 @@ app.get("/api/database", (req, res) => {
     });
 });
 
-app.get("/", (req, res) => {
-    res.send("307C7 Backend đang chạy!");
+const frontendPath = path.join(
+    __dirname, "../frontend/dist"
+);
+
+app.use(express.static(frontendPath));
+
+// API không tồn tại
+app.use("/api", (req, res) => {
+    res.status(404).json({
+        message: "API không tồn tại"
+    });
+});
+
+// Hỗ trợ React Router khi deploy
+app.get(/.*/, (req, res) => {
+    res.sendFile(
+        path.join(frontendPath, "index.html")
+    );
 });
 
 // ==================================
 // 6. KHỞI CHẠY SERVER
 // ==================================
-app.listen(PORT, () => {
+app.listen(PORT, "0.0.0.0", () => {
     console.log("--------------------------------");
     console.log("307C7 BACKEND");
-    console.log(`http://localhost:${PORT}`);
+    console.log(`Server running on port ${PORT}`);
     console.log("--------------------------------");
 });
