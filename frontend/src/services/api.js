@@ -1,9 +1,17 @@
 const RAW_API_URL = import.meta.env.VITE_API_URL || "/api";
 const API_URL = RAW_API_URL.replace(/\/+$/, "");
 
-// Hàm gửi yêu cầu đến Backend và xử lý phản hồi an toàn
+
+// ==========================================
+// 1. HÀM GỬI YÊU CẦU ĐẾN BACKEND
+// ==========================================
+
 async function request(endpoint, options = {}) {
-    const normalizedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+
+    const normalizedEndpoint = endpoint.startsWith("/")
+        ? endpoint
+        : `/${endpoint}`;
+
     const url = `${API_URL}${normalizedEndpoint}`;
 
     const headers = {
@@ -11,109 +19,223 @@ async function request(endpoint, options = {}) {
         ...(options.headers || {}),
     };
 
-    // Nếu không có token thì không gửi header Authorization rỗng
-    if (headers.Authorization === "Bearer undefined" || headers.Authorization === "Bearer null" || headers.Authorization === "Bearer ") {
+    // Không gửi Authorization nếu token không hợp lệ
+    if (
+        headers.Authorization === "Bearer undefined" ||
+        headers.Authorization === "Bearer null" ||
+        headers.Authorization === "Bearer "
+    ) {
         delete headers.Authorization;
     }
 
-    const response = await fetch(url, {
-        ...options,
-        headers,
-    });
+    let response;
+
+    // Gửi yêu cầu đến Backend
+    try {
+
+        response = await fetch(url, {
+            ...options,
+            headers,
+        });
+
+    } catch (error) {
+
+        console.error("Lỗi kết nối API:", error);
+
+        throw new Error(
+            "Không thể kết nối với máy chủ. Vui lòng kiểm tra kết nối mạng."
+        );
+    }
 
     const rawText = await response.text();
+
     let data = null;
 
+    // Kiểm tra dữ liệu Backend trả về
     if (rawText) {
+
         try {
+
             data = JSON.parse(rawText);
+
         } catch {
-            const trimmed = rawText.trim().toLowerCase();
-            if (trimmed.startsWith("<!doctype") || trimmed.startsWith("<html")) {
+
+            const trimmed =
+                rawText.trim().toLowerCase();
+
+            if (
+                trimmed.startsWith("<!doctype") ||
+                trimmed.startsWith("<html")
+            ) {
+
                 throw new Error(
-                    `Endpoint ${url} trả về trang HTML thay vì JSON (HTTP ${response.status}). Hãy kiểm tra route Backend hoặc cấu hình proxy / VITE_API_URL.`
+                    `Endpoint ${url} trả về HTML thay vì JSON (HTTP ${response.status}). Hãy kiểm tra route Backend hoặc cấu hình proxy / VITE_API_URL.`
                 );
             }
+
             throw new Error(
                 `Phản hồi từ ${url} không phải JSON hợp lệ (HTTP ${response.status}).`
             );
         }
     }
 
+    // Kiểm tra trạng thái phản hồi HTTP
     if (!response.ok) {
-        throw new Error(
-            data?.message || data?.error || `Có lỗi xảy ra (HTTP ${response.status})`
+
+        const error = new Error(
+            data?.message ||
+            data?.error ||
+            `Có lỗi xảy ra (HTTP ${response.status})`
         );
+
+        error.status = response.status;
+
+        error.data = data;
+
+        throw error;
     }
 
     return data;
 }
 
-// ==================================
-// 1. SẢN PHẨM
-// ==================================
 
+// ==========================================
+// 2. API SẢN PHẨM
+// ==========================================
+
+// Lấy danh sách sản phẩm
 export function getProducts() {
+
     return request("/products");
 }
 
+
+// Lấy chi tiết sản phẩm theo ID
 export function getProductById(id) {
+
     return request(`/products/${id}`);
 }
 
-// ==================================
-// 2. ĐĂNG KÝ
-// ==================================
 
+// ==========================================
+// 3. API ĐĂNG KÝ TÀI KHOẢN
+// ==========================================
+
+// Đăng ký và yêu cầu Backend gửi OTP
 export function registerAPI(userData) {
+
     return request("/auth/register", {
+
         method: "POST",
+
         body: JSON.stringify(userData),
     });
 }
 
-// ==================================
-// 3. ĐĂNG NHẬP
-// ==================================
 
-export function loginAPI(email, password) {
-    return request("/auth/login", {
+// ==========================================
+// 4. API XÁC THỰC EMAIL BẰNG OTP
+// ==========================================
+
+export function verifyEmailAPI(registrationId, otp) {
+
+    return request("/auth/verify-email", {
+
         method: "POST",
-        body: JSON.stringify({ email, password }),
+
+        body: JSON.stringify({
+
+            registrationId: registrationId,
+
+            otp: String(otp).trim()
+        }),
     });
 }
 
-// ==================================
-// 4. ĐƠN HÀNG
-// ==================================
 
-// Tạo đơn hàng mới
+// ==========================================
+// 5. API GỬI LẠI MÃ OTP
+// ==========================================
+
+// Sử dụng lại API đăng ký hiện tại.
+// Backend chỉ cho gửi lại sau 60 giây.
+
+export function resendOTPAPI(userData) {
+
+    return request("/auth/register", {
+
+        method: "POST",
+
+        body: JSON.stringify(userData),
+    });
+}
+
+
+// ==========================================
+// 6. API ĐĂNG NHẬP
+// ==========================================
+
+export function loginAPI(email, password) {
+
+    return request("/auth/login", {
+
+        method: "POST",
+
+        body: JSON.stringify({
+
+            email: email.trim().toLowerCase(),
+
+            password: password
+        }),
+    });
+}
+
+
+// ==========================================
+// 7. API TẠO ĐƠN HÀNG
+// ==========================================
+
 export async function createOrder(orderData, token) {
+
     const headers = {
         "Content-Type": "application/json",
     };
 
+    // Kiểm tra token đăng nhập
     if (token) {
+
         headers.Authorization = `Bearer ${token}`;
     }
 
     return request("/orders", {
+
         method: "POST",
+
         headers,
+
         body: JSON.stringify(orderData),
     });
 }
 
-// Lấy danh sách đơn hàng của người dùng
+
+// ==========================================
+// 8. API LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
+// ==========================================
+
 export async function getMyOrders(token) {
+
     const headers = {};
 
+    // Gửi JWT để Backend xác thực người dùng
     if (token) {
+
         headers.Authorization = `Bearer ${token}`;
     }
 
     return request("/orders/my-orders", {
+
         method: "GET",
+
         headers,
     });
 }
