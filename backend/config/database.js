@@ -1,29 +1,36 @@
 const mysql = require('mysql2');
 
-// Đọc thông tin kết nối MySQL từ file .env
+// Đọc thông tin kết nối MySQL từ biến môi trường
 require('dotenv').config();
 
-// Tạo kết nối database bằng các biến môi trường
-const db = mysql.createConnection({
-    host: process.env.DB_HOST,         // Ví dụ: localhost
-    user: process.env.DB_USER,         // Ví dụ: root
-    password: process.env.DB_PASSWORD, // Ví dụ: Vinh11072007!
-    database: process.env.DB_NAME,     // Ví dụ: db_307c7
-    port: process.env.DB_PORT,         // Ví dụ: 3306
+// Tạo Connection Pool để quản lý kết nối MySQL
+const db = mysql.createPool({
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
+    port: Number(process.env.DB_PORT || 3306),
 
-    // Hỗ trợ MySQL 8
-    allowPublicKeyRetrieval: true,
+    // Cấu hình quản lý kết nối
+    waitForConnections: true,
+    connectionLimit: 5,
+    queueLimit: 0,
+
+    // Cấu hình kết nối MySQL
     ssl: false
 });
 
-// Kiểm tra kết nối
-db.connect((err) => {
+// Kiểm tra kết nối database
+db.getConnection((err, connection) => {
     if (err) {
-        console.log('Lỗi kết nối MySQL:', err);
+        console.error('Lỗi kết nối MySQL:', err.message);
         return;
     }
 
     console.log('Đã kết nối MySQL thành công!');
+
+    // Trả kết nối về Pool
+    connection.release();
 });
 
 // Xuất kết nối để sử dụng ở các file khác

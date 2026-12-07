@@ -67,6 +67,7 @@ function Checkout() {
 
     async function handleSubmit(event) {
         event.preventDefault();
+        if (loading) return;
         setError("");
 
         if (!token || !user) {
@@ -88,6 +89,11 @@ function Checkout() {
             return;
         }
 
+        if (!form.fullName.trim() || form.fullName.trim().length > 100 || !form.address.trim()) {
+            setError("Vui lòng nhập họ tên hợp lệ và địa chỉ nhận hàng.");
+            return;
+        }
+
         const orderData = {
             receiver_name: form.fullName.trim(),
             phone: phone,
@@ -103,29 +109,29 @@ function Checkout() {
 
             const data = await createOrder(orderData, token);
 
-            const orderId =
-                data.orderId ||
-                data.order_id ||
-                data.id ||
-                data.order?.id;
+            // Backend đã lấy tên và giá chính thức từ MySQL.
+            const savedOrder = data.order;
+            const orderId = savedOrder.id;
 
             const newOrder = {
-                id: orderId ? "DH" + orderId : "DH" + Date.now(),
-                createdAt: new Date().toISOString(),
+                id: "DH" + orderId,
+                createdAt: savedOrder.created_at || new Date().toISOString(),
                 status: "Chờ xác nhận",
                 paymentMethod: "COD",
                 customer: {
                     ...form,
-                    phone
+                    fullName: savedOrder.receiver_name,
+                    phone: savedOrder.phone,
+                    address: savedOrder.address
                 },
-                items: cart.map((item) => ({
-                    productId: item.id,
-                    name: item.name,
-                    price: item.price,
-                    quantity: item.quantity,
-                    total: item.price * item.quantity
+                items: savedOrder.items.map((item) => ({
+                    productId: item.product_id,
+                    name: item.product_name,
+                    price: Number(item.unit_price),
+                    quantity: Number(item.quantity),
+                    total: Number(item.unit_price) * Number(item.quantity)
                 })),
-                totalAmount: cartTotal
+                totalAmount: Number(savedOrder.total_amount)
             };
 
             // ==================================
@@ -453,7 +459,7 @@ function Checkout() {
                             <hr />
 
                             <div className="checkout-total">
-                                <span>Tổng thanh toán</span>
+                                <span>Tổng dự kiến</span>
 
                                 <strong>
                                     {formatPrice(cartTotal)}

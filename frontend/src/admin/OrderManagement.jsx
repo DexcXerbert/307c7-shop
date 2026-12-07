@@ -283,7 +283,7 @@ function OrderManagement() {
                                     detailItems.map((item, idx) => {
                                         const qty = Number(item.quantity ?? 1);
                                         const unitPrice = Number(
-                                            item.price ?? item.unit_price ?? 0
+                                            item.unit_price ?? item.price ?? 0
                                         );
                                         return (
                                             <tr key={item.id ?? item.product_id ?? idx}>

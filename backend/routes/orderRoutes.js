@@ -2,421 +2,579 @@ const express = require("express");
 const router = express.Router();
 const db = require("../config/database");
 
-// Đảm bảo bảng đơn hàng và chi tiết đơn hàng tồn tại đúng cấu trúc cột
-db.query(
-    `
-    CREATE TABLE IF NOT EXISTS orders (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT DEFAULT NULL,
-        receiver_name VARCHAR(100) NOT NULL,
-        phone VARCHAR(15) NOT NULL,
-        address TEXT NOT NULL,
-        total_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-        status ENUM('pending', 'confirmed', 'shipping', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-    `,
-    (err) => {
-        if (err) {
-            console.error("Lỗi tạo bảng orders:", err.message);
-        }
+const {
+    authMiddleware,
+    adminMiddleware
+} = require("../middleware/authMiddleware");
+
+// Kiểm tra số nguyên dương
+function positiveInt(value) {
+    if (typeof value !== "number" && typeof value !== "string") {
+        return null;
     }
-);
 
-db.query(
-    `
-    CREATE TABLE IF NOT EXISTS order_items (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        order_id INT NOT NULL,
-        product_id INT DEFAULT NULL,
-        product_name VARCHAR(200) NOT NULL,
-        quantity INT NOT NULL DEFAULT 1,
-        unit_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-        FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
-    )
-    `,
-    (err) => {
-        if (err) {
-            console.error("Lỗi tạo bảng order_items:", err.message);
-        }
-    }
-);
+    const n = Number(value);
 
-const toPositiveIntOrNull = (val) => {
-    const num = Number(val);
-    return Number.isInteger(num) && num > 0 ? num : null;
-};
+    return Number.isSafeInteger(n) &&
+        n > 0 &&
+        n <= 2147483647 ? n : null;
+}
 
-// POST /api/orders - Tạo đơn hàng mới
-router.post("/", (req, res) => {
+// Hàm trả về thông báo lỗi
+function fail(res, code, message) {
+    return res.status(code).json({
+        status: "error",
+        message
+    });
+}
+
+// ========================================
+// 1. TẠO ĐƠN HÀNG MỚI
+// POST /api/orders
+// ========================================
+
+router.post("/", authMiddleware, async (req, res) => {
+
     const body = req.body || {};
 
-    const sources = [
-        body,
-        body.customer,
-        body.receiver,
-        body.shippingInfo,
-        body.shippingAddress,
-        body.orderInfo,
-        body.user,
-    ].filter((obj) => obj && typeof obj === "object");
+    const userId = positiveInt(req.user.id);
 
-    const pickField = (keys) => {
-        for (const src of sources) {
-            for (const key of keys) {
-                const val = src[key];
-                if (typeof val === "string" && val.trim() !== "") {
-                    return val.trim();
-                }
-            }
-        }
-        return "";
-    };
+    const receiverName = String(
+        body.receiver_name ?? body.receiverName ?? ""
+    ).trim();
 
-    const receiverName = pickField([
-        "receiverName",
-        "receiver_name",
-        "fullName",
-        "full_name",
-        "name",
-        "hoTen",
-    ]);
-    const phone = pickField([
-        "phone",
-        "phoneNumber",
-        "phone_number",
-        "sdt",
-        "tel",
-    ]);
-    const address = pickField([
-        "address",
-        "shippingAddress",
-        "shipping_address",
-        "diaChi",
-    ]);
+    const phone = String(
+        body.phone ?? ""
+    ).replace(/\s/g, "");
 
-    const rawUserId =
-        req.user?.id ??
-        body.userId ??
-        body.user_id ??
-        body.customer?.id ??
-        body.user?.id ??
-        null;
-    const candidateUserId = toPositiveIntOrNull(rawUserId);
+    const address = String(
+        body.address ?? ""
+    ).trim();
 
-    const items = Array.isArray(body.items)
-        ? body.items
-        : Array.isArray(body.cartItems)
-            ? body.cartItems
-            : Array.isArray(body.products)
-                ? body.products
-                : [];
+    const rawItems =
+        body.items ??
+        body.cartItems ??
+        body.products;
 
-    if (!receiverName || !phone || !address) {
-        return res.status(400).json({
-            status: "error",
-            message:
-                "Vui lòng nhập đầy đủ họ tên, số điện thoại và địa chỉ nhận hàng.",
-            receivedKeys: Object.keys(body),
-        });
+    // Kiểm tra tài khoản
+    if (!userId) {
+        return fail(res, 401, "Tài khoản không hợp lệ.");
     }
 
-    const normalizedItems = items.map((item) => {
-        const productId = toPositiveIntOrNull(item.product_id ?? item.id);
-        const productName =
-            String(
-                item.product_name ?? item.name ?? item.title ?? "Sản phẩm"
-            ).trim() || "Sản phẩm";
-        const quantity = Math.max(
-            1,
-            Math.floor(Number(item.quantity ?? item.qty ?? item.soLuong) || 1)
+    // Kiểm tra thông tin nhận hàng
+    if (
+        !receiverName ||
+        receiverName.length > 100 ||
+        !/^0\d{9}$/.test(phone) ||
+        !address
+    ) {
+        return fail(
+            res,
+            400,
+            "Thông tin nhận hàng không hợp lệ."
         );
-        const unitPrice = Math.max(
-            0,
-            Number(item.unit_price ?? item.price) || 0
+    }
+
+    // Kiểm tra giỏ hàng
+    if (
+        !Array.isArray(rawItems) ||
+        rawItems.length === 0 ||
+        rawItems.length > 200
+    ) {
+        return fail(
+            res,
+            400,
+            "Giỏ hàng trống hoặc không hợp lệ."
+        );
+    }
+
+    // Gom số lượng sản phẩm trùng nhau
+    const quantities = new Map();
+
+    for (const item of rawItems) {
+
+        const id = positiveInt(
+            item?.product_id ?? item?.id
         );
 
-        return {
-            productId,
-            productName,
-            quantity,
-            unitPrice,
-            raw: item,
-        };
-    });
+        const qty = positiveInt(
+            item?.quantity ?? item?.qty ?? item?.soLuong
+        );
 
-    const calculatedTotal = normalizedItems.reduce(
-        (sum, item) => sum + item.unitPrice * item.quantity,
-        0
-    );
+        if (
+            !id ||
+            !qty ||
+            (quantities.get(id) || 0) + qty > 2147483647
+        ) {
+            return fail(
+                res,
+                400,
+                "ID hoặc số lượng sản phẩm không hợp lệ."
+            );
+        }
 
-    const totalAmount =
-        Number(
-            body.totalAmount ??
-                body.total_amount ??
-                body.totalPrice ??
-                body.total_price ??
-                body.total
-        ) || calculatedTotal;
+        quantities.set(
+            id,
+            (quantities.get(id) || 0) + qty
+        );
+    }
 
-    const createOrderWithUserId = (validUserId) => {
-        const insertOrderSql = `
-            INSERT INTO orders (user_id, receiver_name, phone, address, total_amount)
-            VALUES (?, ?, ?, ?, ?)
-        `;
+    let conn;
+    let inTransaction = false;
 
-        db.query(
-            insertOrderSql,
-            [validUserId, receiverName, phone, address, totalAmount],
-            (err, result) => {
-                if (err) {
-                    console.error("Lỗi lưu đơn hàng:", err);
-                    return res.status(500).json({
-                        status: "error",
-                        message: "Không thể lưu đơn hàng vào cơ sở dữ liệu.",
-                        sqlError: err.sqlMessage || err.message,
-                    });
-                }
+    try {
 
-                const orderId = result.insertId;
+        // Lấy kết nối từ Connection Pool
+        conn = await db.promise().getConnection();
 
-                if (normalizedItems.length === 0) {
-                    return res.status(201).json({
-                        status: "success",
-                        message: "Đặt hàng thành công!",
-                        orderId,
-                        order: {
-                            id: orderId,
-                            user_id: validUserId,
-                            receiver_name: receiverName,
-                            phone,
-                            address,
-                            total_amount: totalAmount,
-                            items: [],
-                        },
-                    });
-                }
+        // Bắt đầu Transaction
+        await conn.beginTransaction();
 
-                const candidateProductIds = [
-                    ...new Set(
-                        normalizedItems
-                            .map((i) => i.productId)
-                            .filter((id) => id !== null)
-                    ),
-                ];
+        inTransaction = true;
 
-                const insertItemsForOrder = (validProductIdSet) => {
-                    const itemValues = normalizedItems.map((item) => [
-                        orderId,
-                        item.productId && validProductIdSet.has(item.productId)
-                            ? item.productId
-                            : null,
-                        item.productName,
-                        item.quantity,
-                        item.unitPrice,
-                    ]);
+        // Kiểm tra tài khoản tồn tại
+        const [users] = await conn.query(
+            "SELECT id FROM users WHERE id = ?",
+            [userId]
+        );
 
-                    const insertItemsSql = `
-                        INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price)
-                        VALUES ?
-                    `;
+        if (!users.length) {
 
-                    db.query(insertItemsSql, [itemValues], (itemErr) => {
-                        if (itemErr) {
-                            console.error(
-                                "Lỗi lưu chi tiết đơn hàng:",
-                                itemErr
-                            );
-                            return res.status(500).json({
-                                status: "error",
-                                message:
-                                    "Đơn hàng đã tạo nhưng lưu chi tiết sản phẩm bị lỗi.",
-                                sqlError: itemErr.sqlMessage || itemErr.message,
-                            });
-                        }
+            await conn.rollback();
 
-                        return res.status(201).json({
-                            status: "success",
-                            message: "Đặt hàng thành công!",
-                            orderId,
-                            order: {
-                                id: orderId,
-                                user_id: validUserId,
-                                receiver_name: receiverName,
-                                phone,
-                                address,
-                                total_amount: totalAmount,
-                                items,
-                            },
-                        });
-                    });
-                };
+            inTransaction = false;
 
-                if (candidateProductIds.length === 0) {
-                    return insertItemsForOrder(new Set());
-                }
+            return fail(
+                res,
+                401,
+                "Tài khoản không còn tồn tại."
+            );
+        }
 
-                db.query(
-                    "SELECT id FROM products WHERE id IN (?)",
-                    [candidateProductIds],
-                    (prodErr, prodRows) => {
-                        if (prodErr) {
-                            console.error("Lỗi kiểm tra sản phẩm:", prodErr);
-                            return insertItemsForOrder(new Set());
-                        }
-                        const validIds = new Set(
-                            (prodRows || []).map((r) => Number(r.id))
-                        );
-                        return insertItemsForOrder(validIds);
-                    }
+        // Lấy danh sách ID sản phẩm
+        const ids = [...quantities.keys()];
+
+        // LẤY TÊN VÀ GIÁ THẬT TỪ MYSQL
+        const [products] = await conn.query(
+            `SELECT id, name, price
+             FROM products
+             WHERE id IN (?)`,
+            [ids]
+        );
+
+        // Kiểm tra sản phẩm tồn tại
+        if (products.length !== ids.length) {
+
+            await conn.rollback();
+
+            inTransaction = false;
+
+            return fail(
+                res,
+                404,
+                "Có sản phẩm không còn tồn tại. Vui lòng cập nhật giỏ hàng."
+            );
+        }
+
+        const productMap = new Map(
+            products.map(p => [Number(p.id), p])
+        );
+
+        const items = [];
+
+        let totalCents = 0;
+
+        // Tính tổng tiền dựa trên giá trong MySQL
+        for (const [id, quantity] of quantities) {
+
+            const product = productMap.get(id);
+
+            const cents = Math.round(
+                Number(product.price) * 100
+            );
+
+            const lineCents = cents * quantity;
+
+            // Kiểm tra giá và giới hạn tổng tiền
+            if (
+                !Number.isSafeInteger(cents) ||
+                cents <= 0 ||
+                !Number.isSafeInteger(lineCents) ||
+                totalCents + lineCents > 999999999999
+            ) {
+
+                await conn.rollback();
+
+                inTransaction = false;
+
+                return fail(
+                    res,
+                    400,
+                    "Giá hoặc tổng tiền đơn hàng không hợp lệ."
                 );
             }
-        );
-    };
 
-    if (!candidateUserId) {
-        return createOrderWithUserId(null);
-    }
+            totalCents += lineCents;
 
-    db.query(
-        "SELECT id FROM users WHERE id = ? LIMIT 1",
-        [candidateUserId],
-        (userErr, userRows) => {
-            if (userErr) {
-                console.error("Lỗi kiểm tra người dùng:", userErr);
-                return createOrderWithUserId(null);
-            }
-            const validUserId =
-                userRows && userRows.length > 0 ? candidateUserId : null;
-            return createOrderWithUserId(validUserId);
+            items.push({
+                product_id: id,
+                product_name: product.name,
+                quantity: quantity,
+                unit_price: cents / 100
+            });
         }
-    );
+
+        const totalAmount = (
+            totalCents / 100
+        ).toFixed(2);
+
+        // Lưu đơn hàng vào bảng orders
+        const [result] = await conn.query(
+            `INSERT INTO orders
+            (
+                user_id,
+                receiver_name,
+                phone,
+                address,
+                total_amount
+            )
+            VALUES (?, ?, ?, ?, ?)`,
+            [
+                userId,
+                receiverName,
+                phone,
+                address,
+                totalAmount
+            ]
+        );
+
+        // Lấy ID đơn hàng vừa tạo
+        const orderId = result.insertId;
+
+        // Chuẩn bị dữ liệu chi tiết đơn hàng
+        const values = items.map(item => [
+            orderId,
+            item.product_id,
+            item.product_name,
+            item.quantity,
+            item.unit_price
+        ]);
+
+        // Lưu chi tiết sản phẩm
+        await conn.query(
+            `INSERT INTO order_items
+            (
+                order_id,
+                product_id,
+                product_name,
+                quantity,
+                unit_price
+            )
+            VALUES ?`,
+            [values]
+        );
+
+        // Hoàn tất Transaction
+        await conn.commit();
+
+        inTransaction = false;
+
+        // Trả kết quả về Frontend
+        return res.status(201).json({
+
+            status: "success",
+
+            message: "Đặt hàng thành công!",
+
+            orderId,
+
+            order: {
+                id: orderId,
+                user_id: userId,
+                receiver_name: receiverName,
+                phone,
+                address,
+                total_amount: Number(totalAmount),
+                status: "pending",
+                items
+            }
+        });
+
+    } catch (err) {
+
+        // Hủy giao dịch nếu xảy ra lỗi
+        if (conn && inTransaction) {
+
+            try {
+                await conn.rollback();
+            } catch (rollbackErr) {
+                console.error(
+                    "Lỗi rollback:",
+                    rollbackErr.message
+                );
+            }
+        }
+
+        console.error(
+            "Lỗi tạo đơn hàng:",
+            err.message
+        );
+
+        return fail(
+            res,
+            500,
+            "Không thể lưu đơn hàng. Vui lòng thử lại."
+        );
+
+    } finally {
+
+        // Trả kết nối về Pool
+        if (conn) {
+            conn.release();
+        }
+    }
 });
 
-const getOrdersHandler = (req, res) => {
-    db.query("SELECT * FROM orders ORDER BY id DESC", (err, results) => {
-        if (err) {
-            return res.status(500).json({
-                status: "error",
-                message: "Không thể lấy danh sách đơn hàng.",
-            });
-        }
-        res.json({
-            status: "success",
-            orders: results,
-        });
-    });
-};
+// ========================================
+// 2. LẤY TOÀN BỘ ĐƠN HÀNG
+// GET /api/orders
+// ========================================
 
-// GET /api/orders - Lấy danh sách tất cả đơn hàng
-router.get("/", getOrdersHandler);
+router.get(
+    "/",
+    authMiddleware,
+    adminMiddleware,
+    async (req, res) => {
 
-// GET /api/orders/my-orders - Lấy danh sách đơn hàng của người dùng
-router.get("/my-orders", getOrdersHandler);
+        try {
 
-// GET /api/orders/admin/all - Lấy toàn bộ đơn hàng kèm chi tiết sản phẩm cho Admin
-router.get("/admin/all", (req, res) => {
-    db.query("SELECT * FROM orders ORDER BY id DESC", (err, orders) => {
-        if (err) {
-            console.error("Lỗi lấy danh sách đơn hàng admin:", err);
-            return res.status(500).json({
-                status: "error",
-                message: "Không thể lấy danh sách đơn hàng.",
-            });
-        }
+            const [orders] = await db.promise().query(
+                "SELECT * FROM orders ORDER BY id DESC"
+            );
 
-        if (!orders || orders.length === 0) {
             return res.json({
                 status: "success",
-                orders: [],
+                orders
             });
+
+        } catch (err) {
+
+            console.error(
+                "Lỗi lấy đơn hàng:",
+                err.message
+            );
+
+            return fail(
+                res,
+                500,
+                "Không thể lấy danh sách đơn hàng."
+            );
         }
+    }
+);
 
-        const orderIds = orders.map((o) => o.id);
-        db.query(
-            "SELECT * FROM order_items WHERE order_id IN (?) ORDER BY id ASC",
-            [orderIds],
-            (itemErr, items) => {
-                if (itemErr) {
-                    console.error("Lỗi lấy chi tiết đơn hàng:", itemErr);
-                    return res.json({
-                        status: "success",
-                        orders: orders.map((o) => ({ ...o, order_items: [] })),
-                    });
-                }
+// ========================================
+// 3. LẤY ĐƠN HÀNG CỦA NGƯỜI DÙNG
+// GET /api/orders/my-orders
+// ========================================
 
-                const itemsByOrderId = new Map();
-                for (const item of items || []) {
-                    const list = itemsByOrderId.get(item.order_id) || [];
-                    list.push(item);
-                    itemsByOrderId.set(item.order_id, list);
-                }
+router.get(
+    "/my-orders",
+    authMiddleware,
+    async (req, res) => {
 
-                const enrichedOrders = orders.map((o) => ({
-                    ...o,
-                    order_items: itemsByOrderId.get(o.id) || [],
-                }));
+        try {
+
+            const [orders] = await db.promise().query(
+                `SELECT *
+                 FROM orders
+                 WHERE user_id = ?
+                 ORDER BY id DESC`,
+                [req.user.id]
+            );
+
+            return res.json({
+                status: "success",
+                orders
+            });
+
+        } catch (err) {
+
+            console.error(
+                "Lỗi lấy đơn hàng cá nhân:",
+                err.message
+            );
+
+            return fail(
+                res,
+                500,
+                "Không thể lấy đơn hàng."
+            );
+        }
+    }
+);
+
+// ========================================
+// 4. ADMIN XEM ĐƠN HÀNG VÀ CHI TIẾT
+// GET /api/orders/admin/all
+// ========================================
+
+router.get(
+    "/admin/all",
+    authMiddleware,
+    adminMiddleware,
+    async (req, res) => {
+
+        try {
+
+            // Lấy danh sách đơn hàng
+            const [orders] = await db.promise().query(
+                "SELECT * FROM orders ORDER BY id DESC"
+            );
+
+            if (!orders.length) {
 
                 return res.json({
                     status: "success",
-                    orders: enrichedOrders,
-                });
-            }
-        );
-    });
-});
-
-// PUT /api/orders/admin/:id/status - Cập nhật trạng thái đơn hàng
-router.put("/admin/:id/status", (req, res) => {
-    const orderId = Number(req.params.id);
-    const { status } = req.body || {};
-    const allowedStatuses = [
-        "pending",
-        "confirmed",
-        "shipping",
-        "completed",
-        "cancelled",
-    ];
-
-    if (!Number.isInteger(orderId) || orderId <= 0) {
-        return res.status(400).json({
-            status: "error",
-            message: "Mã đơn hàng không hợp lệ.",
-        });
-    }
-
-    if (!allowedStatuses.includes(status)) {
-        return res.status(400).json({
-            status: "error",
-            message: "Trạng thái đơn hàng không hợp lệ.",
-        });
-    }
-
-    db.query(
-        "UPDATE orders SET status = ? WHERE id = ?",
-        [status, orderId],
-        (err, result) => {
-            if (err) {
-                console.error("Lỗi cập nhật trạng thái đơn hàng:", err);
-                return res.status(500).json({
-                    status: "error",
-                    message: "Không thể cập nhật trạng thái đơn hàng.",
+                    orders: []
                 });
             }
 
-            if (result.affectedRows === 0) {
-                return res.status(404).json({
-                    status: "error",
-                    message: "Không tìm thấy đơn hàng.",
-                });
+            // Lấy chi tiết sản phẩm của các đơn hàng
+            const [items] = await db.promise().query(
+                `SELECT *
+                 FROM order_items
+                 WHERE order_id IN (?)
+                 ORDER BY id ASC`,
+                [orders.map(order => order.id)]
+            );
+
+            // Nhóm sản phẩm theo mã đơn hàng
+            const itemsByOrderId = new Map();
+
+            for (const item of items) {
+
+                const list =
+                    itemsByOrderId.get(item.order_id) || [];
+
+                list.push(item);
+
+                itemsByOrderId.set(
+                    item.order_id,
+                    list
+                );
+            }
+
+            // Trả đơn hàng kèm chi tiết sản phẩm
+            return res.json({
+
+                status: "success",
+
+                orders: orders.map(order => ({
+
+                    ...order,
+
+                    order_items:
+                        itemsByOrderId.get(order.id) || []
+                }))
+            });
+
+        } catch (err) {
+
+            console.error(
+                "Lỗi lấy chi tiết đơn hàng:",
+                err.message
+            );
+
+            return fail(
+                res,
+                500,
+                "Không thể lấy chi tiết đơn hàng."
+            );
+        }
+    }
+);
+
+// ========================================
+// 5. ADMIN CẬP NHẬT TRẠNG THÁI
+// PUT /api/orders/admin/:id/status
+// ========================================
+
+router.put(
+    "/admin/:id/status",
+    authMiddleware,
+    adminMiddleware,
+    async (req, res) => {
+
+        const orderId = positiveInt(req.params.id);
+
+        const { status } = req.body || {};
+
+        const allowedStatuses = [
+            "pending",
+            "confirmed",
+            "shipping",
+            "completed",
+            "cancelled"
+        ];
+
+        // Kiểm tra mã đơn hàng
+        if (!orderId) {
+
+            return fail(
+                res,
+                400,
+                "Mã đơn hàng không hợp lệ."
+            );
+        }
+
+        // Kiểm tra trạng thái
+        if (!allowedStatuses.includes(status)) {
+
+            return fail(
+                res,
+                400,
+                "Trạng thái đơn hàng không hợp lệ."
+            );
+        }
+
+        try {
+
+            const [result] = await db.promise().query(
+                `UPDATE orders
+                 SET status = ?
+                 WHERE id = ?`,
+                [status, orderId]
+            );
+
+            if (!result.affectedRows) {
+
+                return fail(
+                    res,
+                    404,
+                    "Không tìm thấy đơn hàng."
+                );
             }
 
             return res.json({
                 status: "success",
-                message: "Cập nhật trạng thái đơn hàng thành công!",
+                message: "Cập nhật trạng thái đơn hàng thành công!"
             });
+
+        } catch (err) {
+
+            console.error(
+                "Lỗi cập nhật trạng thái đơn hàng:",
+                err.message
+            );
+
+            return fail(
+                res,
+                500,
+                "Không thể cập nhật trạng thái đơn hàng."
+            );
         }
-    );
-});
+    }
+);
 
 module.exports = router;
