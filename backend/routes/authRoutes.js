@@ -361,14 +361,13 @@ router.post(
             // ==================================
 
             if (
-                !process.env.RESEND_API_KEY ||
-                !process.env.EMAIL_FROM ||
+                !process.env.EMAILJS_SERVICE_ID ||
+                !process.env.EMAILJS_TEMPLATE_ID ||
+                !process.env.EMAILJS_PUBLIC_KEY ||
+                !process.env.EMAILJS_PRIVATE_KEY ||
                 !process.env.OTP_SECRET
             ) {
-
-                console.error(
-                    "Thiếu cấu hình gửi email OTP."
-                );
+                console.error("Thiếu cấu hình EmailJS.");
 
                 return fail(
                     res,
