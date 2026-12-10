@@ -82,6 +82,8 @@ app.use("/api/products", productRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/shop", require("./routes/shopRoutes"));
+app.use("/api/reset", require("./routes/resetRoutes"));
 app.use("/api/support", require("./routes/supportRoutes"));
 
 // ==================================

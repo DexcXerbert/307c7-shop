@@ -195,6 +195,9 @@ function OrderManagement() {
                                             <td>{order.address || "-"}</td>
                                             <td className="text-danger fw-bold">
                                                 {formatPrice(order.total_amount ?? order.totalAmount)}
+                                                <small className="d-block text-muted">{order.payment_method==="QR_DEMO"?`QR demo · ${order.payment_status==="paid_demo"?"đã thanh toán":order.payment_status==="refunded_demo"?"đã hoàn mô phỏng":"chưa thanh toán"}`:"COD"}</small>
+                                                {Number(order.discount_amount)>0&&<small className="d-block text-success">Giảm {formatPrice(order.discount_amount)}</small>}
+                                                {order.return_request&&<small className="d-block text-warning">Có yêu cầu đổi trả</small>}
                                             </td>
                                             <td>
                                                 {formatDate(order.created_at || order.createdAt)}
@@ -209,7 +212,7 @@ function OrderManagement() {
                                                         handleStatusChange(id, e.target.value)
                                                     }
                                                 >
-                                                    {STATUS_OPTIONS.filter(opt=>(transitions[currentStatus]||[]).includes(opt.value)).map((opt) => (
+                                                    {STATUS_OPTIONS.filter(opt=>(transitions[currentStatus]||[]).includes(opt.value)&&!(opt.value==="confirmed"&&order.payment_method==="QR_DEMO"&&order.payment_status!=="paid_demo")).map((opt) => (
                                                         <option key={opt.value} value={opt.value}>
                                                             {opt.label}
                                                         </option>

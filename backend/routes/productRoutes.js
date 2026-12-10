@@ -265,35 +265,11 @@ router.put("/:id", authMiddleware, adminMiddleware, (req, res) => {
 // 5. XÓA SẢN PHẨM
 // ==================================
 
-router.delete("/:id", authMiddleware, adminMiddleware, (req, res) => {
-
-    db.query(
-        "DELETE FROM products WHERE id = ?",
-        [req.params.id],
-        (err, result) => {
-
-            if (err) {
-                return res.status(500).json({
-                    status: "error",
-                    message: "Không thể xóa sản phẩm!"
-                });
-            }
-
-            if (result.affectedRows === 0) {
-                return res.status(404).json({
-                    status: "error",
-                    message: "Không tìm thấy sản phẩm!"
-                });
-            }
-
-            res.json({
-                status: "success",
-                message: "Xóa sản phẩm thành công!"
-            });
-
-        }
-    );
-
+router.delete("/:id", authMiddleware, adminMiddleware, async (req,res)=>{
+    const {tx,reject}=require('../utils/shop');
+    const id=Number(req.params.id);
+    if(!Number.isInteger(id)||id<=0)return res.status(400).json({message:'Mã sản phẩm không hợp lệ.'});
+    try{await tx(async c=>{const [[p]]=await c.query('SELECT id FROM products WHERE id=? FOR UPDATE',[id]);if(!p)reject(404,'Không tìm thấy sản phẩm.');const [[reserved]]=await c.query('SELECT o.id FROM orders o JOIN order_items i ON i.order_id=o.id WHERE i.product_id=? AND o.stock_reserved=1 LIMIT 1',[id]);if(reserved)reject(409,'Sản phẩm có đơn đã giữ/trừ tồn kho. Hãy đặt tồn kho bằng 0 thay vì xóa.');await c.query('DELETE FROM products WHERE id=?',[id]);});return res.json({status:'success',message:'Xóa sản phẩm thành công!'});}catch(e){return res.status(e.status||500).json({status:'error',message:e.status?e.message:'Không thể xóa sản phẩm.'});}
 });
 
 module.exports = router;

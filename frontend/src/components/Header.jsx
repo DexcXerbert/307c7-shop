@@ -1,3 +1,4 @@
+import {NotificationLink} from "./ShopFeatures";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import "../styles/Header.css";
@@ -88,13 +89,14 @@ function Header() {
                   </Link>
                 )}
 
-                <span
+                <Link to="/tai-khoan"
                   className="ts-header__user-name"
                   title={user.email || getDisplayName(user)}
                 >
                   <i className="bi bi-person-check me-1" />
                   {getDisplayName(user)}
-                </span>
+                </Link>
+                <NotificationLink/>
 
                 <button
                   type="button"

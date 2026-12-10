@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../config/database");
+const {tx, reject, notify, voucher, cancelEffects} = require("../utils/shop");
 const { estimateDelivery, productCode, decorateOrder } = require("../utils/delivery");
 
 const {
@@ -37,6 +38,9 @@ function fail(res, code, message) {
 router.post("/", authMiddleware, async (req, res) => {
 
     const body = req.body || {};
+    const method = body.payment_method || "COD";
+    const voucherCode = String(body.voucher_code || "").trim().toUpperCase();
+    if (! ["COD", "QR_DEMO"].includes(method) || voucherCode.length > 32) return fail(res,400,"Phương thức thanh toán hoặc voucher không hợp lệ.");
 
     const userId = positiveInt(req.user.id);
 
@@ -157,9 +161,9 @@ router.post("/", authMiddleware, async (req, res) => {
 
         // LẤY TÊN VÀ GIÁ THẬT TỪ MYSQL
         const [products] = await conn.query(
-            `SELECT id, name, price, image
+            `SELECT id, name, price, image, stock
              FROM products
-             WHERE id IN (?)`,
+             WHERE id IN (?) ORDER BY id FOR UPDATE`,
             [ids]
         );
 
@@ -189,6 +193,7 @@ router.post("/", authMiddleware, async (req, res) => {
         for (const [id, quantity] of quantities) {
 
             const product = productMap.get(id);
+            if (quantity > Number(product.stock)) reject(409, `Không đủ tồn kho: ${product.name}`);
 
             const cents = Math.round(
                 Number(product.price) * 100
@@ -227,9 +232,13 @@ router.post("/", authMiddleware, async (req, res) => {
             });
         }
 
-        const totalAmount = (
-            totalCents / 100
-        ).toFixed(2);
+        const v = await voucher(conn,voucherCode,totalCents,true);
+        const totalAmount = ((totalCents-v.discount)/100).toFixed(2);
+        for (const item of items) {
+            const [r]=await conn.query("UPDATE products SET stock=stock-? WHERE id=? AND stock>=?",[item.quantity,item.product_id,item.quantity]);
+            if(!r.affectedRows) reject(409,"Không đủ tồn kho.");
+        }
+        if(v.code) await conn.query("UPDATE vouchers SET used_count=used_count+1 WHERE code=?",[v.code]);
 
         // Lưu đơn hàng vào bảng orders
         const [result] = await conn.query(
@@ -239,15 +248,15 @@ router.post("/", authMiddleware, async (req, res) => {
                 receiver_name,
                 phone,
                 address,
-                total_amount
+                total_amount, subtotal, discount_amount, voucher_code, payment_method, stock_reserved
             )
-            VALUES (?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
             [
                 userId,
                 receiverName,
                 phone,
                 address,
-                totalAmount
+                totalAmount, totalCents/100, v.discount/100, v.code, method
             ]
         );
 
@@ -260,7 +269,7 @@ router.post("/", authMiddleware, async (req, res) => {
             item.product_id,
             item.product_name,
             item.quantity,
-            item.unit_price
+            item.unit_price, item.product_code
         ]);
 
         // Lưu chi tiết sản phẩm
@@ -271,13 +280,14 @@ router.post("/", authMiddleware, async (req, res) => {
                 product_id,
                 product_name,
                 quantity,
-                unit_price
+                unit_price, product_code
             )
             VALUES ?`,
             [values]
         );
 
         // Lấy ngày tạo từ MySQL để ngày dự kiến không thay đổi khi tải lại.
+        await notify(conn,userId,orderId,`Đơn #${orderId}: đã đặt hàng.`);
         const [[saved]] = await conn.query("SELECT * FROM orders WHERE id = ?", [orderId]);
         // Hoàn tất Transaction
         await conn.commit();
@@ -322,8 +332,8 @@ router.post("/", authMiddleware, async (req, res) => {
 
         return fail(
             res,
-            500,
-            "Không thể lưu đơn hàng. Vui lòng thử lại."
+            err.status || 500,
+            err.status ? err.message : "Không thể lưu đơn hàng. Vui lòng thử lại."
         );
 
     } finally {
@@ -348,9 +358,11 @@ async function enrichOrders(orders) {
     for (const item of items) {
         const key = Number(item.order_id);
         if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key).push({...item, product_code:productCode(item.product_id)});
+        grouped.get(key).push({...item, product_code:item.product_code || productCode(item.product_id)});
     }
-    return orders.map(o => ({...decorateOrder(o), order_items:grouped.get(Number(o.id)) || []}));
+    const [returns]=await db.promise().query("SELECT id,order_id,status,reason,admin_note FROM return_requests WHERE order_id IN (?)",[orders.map(o=>o.id)]);
+    const byOrder=new Map(returns.map(r=>[Number(r.order_id),r]));
+    return orders.map(o => ({...decorateOrder(o), order_items:grouped.get(Number(o.id)) || [], return_request:byOrder.get(Number(o.id))||null}));
 }
 
 // Dự kiến giao hàng trước khi đặt. Không lưu địa chỉ ở API này.
@@ -365,14 +377,9 @@ router.put('/:id/cancel', authMiddleware, async (req,res) => {
     const id = positiveInt(req.params.id);
     if (!id) return fail(res,400,'Mã đơn không hợp lệ.');
     try {
-        const [result] = await db.promise().query(
-            "UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='pending'", [id,req.user.id]);
-        if (!result.affectedRows) {
-            const [rows] = await db.promise().query('SELECT status FROM orders WHERE id=? AND user_id=?',[id,req.user.id]);
-            return rows.length ? fail(res,409,'Chỉ hủy được đơn đang chờ xác nhận.') : fail(res,404,'Không tìm thấy đơn hàng.');
-        }
+        await tx(async c=>{const [[o]]=await c.query('SELECT * FROM orders WHERE id=? AND user_id=? FOR UPDATE',[id,req.user.id]);if(!o)reject(404,'Không tìm thấy đơn hàng.');if(o.status!=='pending')reject(409,'Chỉ hủy được đơn đang chờ xác nhận.');await cancelEffects(c,o);await c.query("UPDATE orders SET status='cancelled' WHERE id=?",[id]);await notify(c,o.user_id,id,`Đơn #${id}: đã hủy.`);});
         return res.json({status:'success',message:'Đã hủy đơn hàng.',orderId:id});
-    } catch(err) { console.error('Lỗi hủy đơn:',err.message); return fail(res,500,'Không thể hủy đơn hàng.'); }
+    } catch(err) { console.error('Lỗi hủy đơn:',err.message); return fail(res,err.status||500,err.status?err.message:'Không thể hủy đơn hàng.'); }
 });
 
 // ========================================
@@ -540,15 +547,7 @@ router.put(
                 shipping: ['confirmed','shipping'], completed: ['shipping','completed'],
                 cancelled: ['pending','confirmed','cancelled']
             }[status];
-            const [result] = await db.promise().query(
-                `UPDATE orders SET status = ? WHERE id = ? AND status IN (?)`,
-                [status, orderId, previous]
-            );
-            if (!result.affectedRows) {
-                const [rows] = await db.promise().query('SELECT status FROM orders WHERE id=?',[orderId]);
-                return rows.length ? fail(res,409,'Trạng thái đã thay đổi hoặc không thể chuyển sang trạng thái này.') : fail(res,404,'Không tìm thấy đơn hàng.');
-            }
-
+            await tx(async c=>{const [[o]]=await c.query('SELECT * FROM orders WHERE id=? FOR UPDATE',[orderId]);if(!o)reject(404,'Không tìm thấy đơn.');if(!previous.includes(o.status))reject(409,'Không thể chuyển trạng thái.');if(o.status===status)return;if(status==='confirmed'&&o.payment_method==='QR_DEMO'&&o.payment_status!=='paid_demo')reject(409,'Đơn QR chưa thanh toán mô phỏng.');if(status==='cancelled')await cancelEffects(c,o);await c.query('UPDATE orders SET status=? WHERE id=?',[status,orderId]);await notify(c,o.user_id,orderId,`Đơn #${orderId}: ${ {confirmed:'đã xác nhận',shipping:'đang giao',completed:'hoàn thành',cancelled:'đã hủy'}[status]||status}.`);});
             return res.json({
                 status: "success",
                 message: "Cập nhật trạng thái đơn hàng thành công!"
@@ -563,8 +562,8 @@ router.put(
 
             return fail(
                 res,
-                500,
-                "Không thể cập nhật trạng thái đơn hàng."
+                err.status || 500,
+                err.status ? err.message : "Không thể cập nhật trạng thái đơn hàng."
             );
         }
     }

@@ -27,7 +27,7 @@ router.get("/dashboard", async (req, res) => {
         );
 
         const [revenue] = await db.promise().query(
-            "SELECT SUM(total_amount) AS total FROM orders WHERE status = 'completed'"
+            "SELECT SUM(o.total_amount) AS total FROM orders o WHERE o.status = 'completed' AND NOT EXISTS (SELECT 1 FROM return_requests r WHERE r.order_id=o.id AND r.status='received')"
         );
 
         res.json({

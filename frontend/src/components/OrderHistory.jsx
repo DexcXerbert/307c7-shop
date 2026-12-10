@@ -1,3 +1,4 @@
+import {QRDemo,ReturnRequest} from "./ShopFeatures";
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Link} from 'react-router';
 import {getMyOrders,cancelOrderAPI} from '../services/api';
@@ -53,10 +54,13 @@ export default function OrderHistory({token}) {
             <OrderProgress status={order.status}/>
             <OrderProducts items={order.order_items||[]}/>
             {!['cancelled','completed'].includes(order.status)&&<div className="order-eta"><i className="bi bi-truck me-2"/><span>Dự kiến giao: <strong>{deliveryLabel(order.delivery_estimate)}</strong> <small>(mô phỏng)</small></span></div>}
-            <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-3"><div className="text-muted small">Thanh toán COD · {order.status==='cancelled'?'Đã hủy':'Tổng đơn'} <strong className="fs-5 text-danger ms-2">{money(order.total_amount)}</strong></div>
+            <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-3"><div className="text-muted small">{order.payment_method==="QR_DEMO"?`QR mô phỏng (${order.payment_status==="paid_demo"?"đã thanh toán":order.payment_status==="refunded_demo"?"đã hoàn mô phỏng":"chưa thanh toán"})`:"COD"} · {order.status==='cancelled'?'Đã hủy':'Tổng đơn'} <strong className="fs-5 text-danger ms-2">{money(order.total_amount)}</strong></div>
                 {order.status==='pending'&&<button className="btn btn-outline-danger" type="button" disabled={busy!==null} onClick={()=>setConfirm(order.id)}>Hủy đơn</button>}
                 {order.status==='confirmed'&&<small className="text-muted">Đã xác nhận, không thể tự hủy.</small>}
             </div>
+            {Number(order.discount_amount)>0&&<small className="text-success">Đã giảm {money(order.discount_amount)} ({order.voucher_code})</small>}
+            {order.status==='pending'&&order.payment_method==='QR_DEMO'&&order.payment_status==='unpaid'&&<QRDemo order={order} token={token} onDone={refresh}/>}
+            {order.status==='completed'&&<ReturnRequest order={order} token={token} onDone={refresh}/>}
             {confirm===order.id&&order.status==='pending'&&<div className="alert alert-warning mt-3 mb-0"><p className="mb-2">Bạn có chắc muốn hủy đơn {order.order_code||orderCode(order.id)}? Không thể khôi phục.</p><button className="btn btn-danger btn-sm me-2" disabled={busy!==null} onClick={()=>cancel(order.id)}>{busy===order.id?'Đang hủy...':'Xác nhận hủy'}</button><button className="btn btn-outline-secondary btn-sm" disabled={busy!==null} onClick={()=>setConfirm(null)}>Giữ đơn</button></div>}
         </article>)}
     </section>;

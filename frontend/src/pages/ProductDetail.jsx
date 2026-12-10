@@ -1,5 +1,7 @@
-import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { products as fallbackProducts } from "../data/products";
+import {ProductExtras} from "../components/ShopFeatures";
+import {useEffect,useState} from "react";
+import {getProductById} from "../services/api";
+import { Link, useNavigate, useParams } from "react-router";
 import { useCart } from "../context/CartContext";
 import "../styles/ProductDetail.css";
 
@@ -40,18 +42,14 @@ function parseSpecs(product) {
 function ProductDetail() {
   const { addToCart } = useCart();
   const { id } = useParams();
-  const location = useLocation();
   const navigate = useNavigate();
 
-  const stateProduct = location.state?.product;
-  const matchedStatic = fallbackProducts.find(
-    (item) => String(item.id) === String(id)
-  );
-
-  const product =
-    stateProduct && String(stateProduct.id) === String(id)
-      ? { ...matchedStatic, ...stateProduct }
-      : matchedStatic || stateProduct;
+  const [product,setProduct]=useState(null);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+  useEffect(()=>{let active=true;setProduct(null);setLoading(true);setError('');getProductById(id).then(d=>{if(active)setProduct(d?.data||d?.product||null);}).catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[id]);
+  if(loading)return <div className="container py-5">Đang tải sản phẩm...</div>;
+  if(error)return <div className="container py-5 alert alert-warning">{error}</div>;
 
   if (!product) {
     return (
@@ -166,12 +164,15 @@ function ProductDetail() {
             type="button"
             className="btn btn-danger px-4 py-2 fw-semibold"
             onClick={handleAddAndGoToCart}
+            disabled={Number(product.stock)<=0}
           >
             <i className="bi bi-cart-plus me-2" />
-            Thêm vào giỏ hàng
+            {Number(product.stock)<=0?"Hết hàng":"Thêm vào giỏ hàng"}
           </button>
+          <p className="mt-2 text-muted">Còn {product.stock} sản phẩm trong kho</p>
         </div>
       </div>
+      <ProductExtras id={id}/>
     </div>
   );
 }

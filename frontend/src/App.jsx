@@ -1,3 +1,4 @@
+import {AccountPage,AdminExtras,ForgotPassword} from "./components/ShopFeatures";
 import { useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router";
 import MainLayout from "./components/MainLayout";
@@ -54,6 +55,9 @@ function App() {
                 <Route path="/dat-hang" element={<Checkout />} />
                 <Route path="/dang-nhap" element={<Login />} />
                 <Route path="/dang-ky" element={<Register />} />
+                <Route path="/tai-khoan" element={<AccountPage />} />
+                <Route path="/quen-mat-khau" element={<ForgotPassword />} />
+                <Route path="/admin/mo-rong" element={<AdminRoute><AdminExtras/></AdminRoute>} />
 
                 {/* Các đường dẫn quản trị Admin (được bảo vệ) */}
                 <Route

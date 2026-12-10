@@ -148,6 +148,7 @@ function Login() {
 
                 </form>
 
+                <div className="text-center mt-3"><Link to="/quen-mat-khau">Quên mật khẩu?</Link></div>
                 <div className="auth-bottom">
                     Chưa có tài khoản?
 

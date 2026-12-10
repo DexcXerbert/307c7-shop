@@ -1033,7 +1033,7 @@ router.post(
                         email,
                         phone,
                         password_hash,
-                        role,
+                        role, session_version,
                         email_verified_at
 
                      FROM users
@@ -1126,7 +1126,8 @@ router.post(
 
                     email: user.email,
 
-                    role: user.role
+                    role: user.role,
+                    version: user.session_version
                 },
 
                 process.env.JWT_SECRET,

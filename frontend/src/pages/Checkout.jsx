@@ -1,3 +1,5 @@
+import {QRDemo} from "../components/ShopFeatures";
+import {shopAPI} from "../services/api";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
@@ -24,6 +26,11 @@ function Checkout() {
     const navigate = useNavigate();
 
     const [loading, setLoading] = useState(false);
+    const [addresses,setAddresses]=useState([]),[vouchers,setVouchers]=useState([]),[voucherCode,setVoucherCode]=useState(''),[quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState(''),[payment,setPayment]=useState('COD');
+    useEffect(()=>{if(!token)return;let active=true;Promise.all([shopAPI('/addresses',token),shopAPI('/vouchers',token)]).then(([a,v])=>{if(active){setAddresses(a.addresses);setVouchers(v.vouchers);}}).catch(()=>{});return()=>{active=false;};},[token]);
+    useEffect(()=>{setQuote(null);},[voucherCode,cart]);
+    async function applyVoucher(){setQuoteError('');setQuote(null);try{const d=await shopAPI('/voucher-quote',token,'POST',{code:voucherCode,items:cart.map(i=>({product_id:Number(i.id),quantity:Number(i.quantity)}))});setQuote(d);}catch(e){setQuoteError(e.message);}}
+
     const submitting = useRef(false);
     const [eta,setEta] = useState(null);
     const [etaError,setEtaError] = useState(false);
@@ -115,6 +122,8 @@ function Checkout() {
             receiver_name: form.fullName.trim(),
             phone: phone,
             address: form.address.trim(),
+            voucher_code: voucherCode.trim(),
+            payment_method: payment,
             items: cart.map((item) => ({
                 product_id: Number(item.id),
                 quantity: Number(item.quantity)
@@ -136,7 +145,7 @@ function Checkout() {
                 customer: {fullName:savedOrder.receiver_name, phone:savedOrder.phone, address:savedOrder.address},
                 items: savedOrder.items || [],
                 delivery: savedOrder.delivery_estimate,
-                totalAmount: Number(savedOrder.total_amount)
+                totalAmount: Number(savedOrder.total_amount), payment_method:savedOrder.payment_method, payment_status:savedOrder.payment_status, discount_amount:savedOrder.discount_amount
             };
 
             clearCart();
@@ -201,7 +210,7 @@ function Checkout() {
                         <p>
                             Phương thức thanh toán:
                             <strong>
-                                Thanh toán khi nhận hàng
+                                {completedOrder.payment_method==="QR_DEMO"? (completedOrder.payment_status==="paid_demo"?"QR mô phỏng – đã thanh toán":"QR mô phỏng – chưa thanh toán"):"Thanh toán khi nhận hàng"}
                             </strong>
                         </p>
 
@@ -215,7 +224,7 @@ function Checkout() {
                         <p>
                             Trạng thái:
                             <strong>
-                                Chờ xác nhận
+                                {completedOrder.status==="cancelled"?"Đã hủy":"Chờ xác nhận"}
                             </strong>
                         </p>
                     </div>
@@ -226,6 +235,8 @@ function Checkout() {
                         <OrderProducts items={completedOrder.items}/>
                         <div className="order-eta"><i className="bi bi-truck me-2"/>Dự kiến giao: {deliveryLabel(completedOrder.delivery)} (mô phỏng)</div>
                     </div>
+                    {Number(completedOrder.discount_amount)>0&&<p>Voucher đã giảm: {formatPrice(completedOrder.discount_amount)}</p>}
+                    {completedOrder.status==="pending"&&completedOrder.payment_method==="QR_DEMO"&&completedOrder.payment_status==="unpaid"&&<QRDemo order={{id:completedOrder.numericId,total_amount:completedOrder.totalAmount}} token={token} onDone={()=>setCompletedOrder(o=>({...o,payment_status:"paid_demo"}))}/>}
                     {cancelError&&<div className="alert alert-warning mt-3">{cancelError}</div>}
                     <Link to="/gio-hang?tab=orders" className="btn btn-danger mt-3 me-2">Theo dõi đơn mua</Link>
                     {completedOrder.status==='pending'&&<button type="button" className="btn btn-outline-danger mt-3 me-2" onClick={cancelCompletedOrder} disabled={cancelling}>{cancelling?'Đang hủy...':'Hủy đơn'}</button>}
@@ -281,6 +292,7 @@ function Checkout() {
                             <h5 className="fw-bold mb-4">
                                 Thông tin người nhận
                             </h5>
+                            {token&&<div className="mb-3"><label>Chọn địa chỉ đã lưu</label><select className="form-select" defaultValue="" onChange={e=>{const a=addresses.find(x=>String(x.id)===e.target.value);if(a)setForm(f=>({...f,fullName:a.receiver_name,phone:a.phone,address:a.address}));}}><option value="">Nhập địa chỉ mới</option>{addresses.map(a=><option value={a.id} key={a.id}>{a.label} – {a.address}</option>)}</select><Link to="/tai-khoan">Quản lý sổ địa chỉ</Link></div>}
 
                             {/* HỌ TÊN */}
                             <div className="mb-3">
@@ -377,7 +389,8 @@ function Checkout() {
                                         type="radio"
                                         name="payment"
                                         value="COD"
-                                        defaultChecked
+                                        checked={payment==="COD"}
+                                        onChange={()=>setPayment("COD")}
                                     />
 
                                     <span>
@@ -385,6 +398,7 @@ function Checkout() {
                                         Thanh toán khi nhận hàng (COD)
                                     </span>
                                 </label>
+                                <label className="payment-option"><input type="radio" name="payment" value="QR_DEMO" checked={payment==="QR_DEMO"} onChange={()=>setPayment("QR_DEMO")}/><span>Thanh toán QR mô phỏng (không chuyển tiền thật)</span></label>
                             </div>
 
                             {/* THÔNG BÁO LỖI + NÚT CHUYỂN ĐĂNG NHẬP / ĐĂNG KÝ */}
@@ -460,11 +474,12 @@ function Checkout() {
                             <hr />
 
                             <div className="order-eta mb-3"><i className="bi bi-truck me-2"/><span>{eta ? <>Dự kiến giao: <strong>{deliveryLabel(eta)}</strong> ({eta.min_days}–{eta.max_days} ngày)</> : etaError ? 'Chưa tải được thời gian dự kiến.' : form.address.trim() ? 'Đang tính thời gian giao...' : 'Nhập địa chỉ để xem thời gian giao dự kiến.'}<small className="d-block">Giao hàng mô phỏng, không phải cam kết vận chuyển.</small></span></div>
+                            <div className="border rounded p-3 mb-3"><label>Mã giảm giá</label><div className="input-group"><input className="form-control" maxLength={32} value={voucherCode} onChange={e=>setVoucherCode(e.target.value.toUpperCase())} placeholder="Nhập voucher"/><button className="btn btn-outline-danger" type="button" disabled={!token||!voucherCode.trim()} onClick={applyVoucher}>Áp dụng</button></div>{vouchers.length>0&&<select className="form-select mt-2" value={vouchers.some(v=>v.code===voucherCode)?voucherCode:''} onChange={e=>setVoucherCode(e.target.value)}><option value="">Chọn voucher có sẵn</option>{vouchers.map(v=><option key={v.code}>{v.code}</option>)}</select>}{quoteError&&<small className="text-danger">{quoteError}</small>}{quote&&<p className="text-success mb-0">Dự kiến giảm {formatPrice(quote.discount)}</p>}</div>
                             <div className="checkout-total">
                                 <span>Tổng dự kiến</span>
 
                                 <strong>
-                                    {formatPrice(cartTotal)}
+                                    {formatPrice(quote&&quote.code===voucherCode.trim().toUpperCase()?quote.total:cartTotal)}
                                 </strong>
                             </div>
 

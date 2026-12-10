@@ -1,8 +1,9 @@
 
 const jwt = require("jsonwebtoken");
+const db = require("../config/database");
 
 // Kiểm tra người dùng đã đăng nhập chưa
-const authMiddleware = (req, res, next) => {
+const authMiddleware = async (req, res, next) => {
 
     // Lấy token từ Header
     const authHeader = req.headers.authorization;
@@ -25,7 +26,9 @@ const authMiddleware = (req, res, next) => {
         );
 
         // Lưu thông tin người dùng vào request
-        req.user = decoded;
+        const [[user]] = await db.promise().query("SELECT id, email, role, session_version FROM users WHERE id=?", [decoded.id]);
+        if (!user || Number(decoded.version || 0) !== Number(user.session_version)) return res.status(401).json({message:"Phiên đăng nhập hết hiệu lực. Vui lòng đăng nhập lại."});
+        req.user = {...decoded, id:user.id, role:user.role, email:user.email};
 
         next();
 

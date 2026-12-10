@@ -1,10 +1,10 @@
 require("dotenv").config();
 
 // Gửi email xác thực OTP qua EmailJS
-async function sendVerificationEmail(email, otp) {
+async function sendVerificationEmail(email, otp, purpose = "register") {
 
     const serviceId = process.env.EMAILJS_SERVICE_ID;
-    const templateId = process.env.EMAILJS_TEMPLATE_ID;
+    const templateId = purpose === "reset" ? process.env.EMAILJS_RESET_TEMPLATE_ID : process.env.EMAILJS_TEMPLATE_ID;
     const publicKey = process.env.EMAILJS_PUBLIC_KEY;
     const privateKey = process.env.EMAILJS_PRIVATE_KEY;
 

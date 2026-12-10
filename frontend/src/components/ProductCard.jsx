@@ -105,6 +105,7 @@ function ProductCard({ product }) {
           {product.name}
         </Link>
 
+        <small className={Number(product.stock)<=0?"text-danger":"text-muted"}>{Number(product.stock)<=0?"Hết hàng":`Còn ${product.stock} sản phẩm`}</small>
         <p className="ts-product-card__specs">{shortSpecs}</p>
 
         <div className="ts-product-card__prices">
@@ -123,10 +124,11 @@ function ProductCard({ product }) {
         <button
           type="button"
           className="btn btn-danger w-100 mt-2"
+          disabled={Number(product.stock)<=0}
           onClick={() => addToCart(product)}
         >
           <i className="bi bi-cart-plus me-2" />
-          Thêm vào giỏ hàng
+          {Number(product.stock)<=0?"Hết hàng":"Thêm vào giỏ hàng"}
         </button>
       </div>
     </article>

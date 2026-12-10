@@ -75,7 +75,8 @@ function Dashboard() {
                     <p className="text-muted mb-0">Thống kê tổng quan dữ liệu từ MySQL</p>
                 </div>
 
-                <div className="d-flex gap-2">
+                <div className="d-flex flex-wrap gap-2">
+                    <Link to="/admin/mo-rong" className="btn btn-outline-danger btn-sm">Hỏi đáp · Voucher · Đổi trả</Link>
                     <Link to="/admin/san-pham" className="btn btn-outline-danger btn-sm fw-semibold">
                         Quản lý sản phẩm
                     </Link>

@@ -265,12 +265,12 @@ function Products() {
 
                     setProducts(normalized);
                 } else {
-                    setProducts(fallbackProducts);
+                    setProducts([]);
                 }
             } catch (err) {
-                console.error("Lỗi lấy sản phẩm, dùng dữ liệu dự phòng:", err);
-                setProducts(fallbackProducts);
-                setError("");
+                console.error("Lỗi lấy sản phẩm:", err);
+                setProducts([]);
+                setError(err.message || "Không tải được sản phẩm.");
             } finally {
                 setLoading(false);
             }

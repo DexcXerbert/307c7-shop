@@ -249,3 +249,7 @@ export function cancelOrderAPI(id,token) {
 export function supportChatAPI(message,history,token) {
     return request('/support/chat',{method:'POST',headers:token?{Authorization:`Bearer ${token}`}:{},body:JSON.stringify({message,history})});
 }
+
+// API mở rộng của 307C7; giữ chung cấu hình VITE_API_URL.
+export function shopAPI(path,token,method='GET',body){return request('/shop'+path,{method,headers:token?{Authorization:`Bearer ${token}`}:{},...(body===undefined?{}:{body:JSON.stringify(body)})});}
+export function resetAPI(path,body){return request('/reset'+path,{method:'POST',body:JSON.stringify(body)});}
