@@ -65,27 +65,19 @@ function isStrongPassword(password) {
     const length = [...password].length;
 
     return (
-
-        // Từ 15 đến 64 ký tự
-        length >= 15 &&
+        length >= 8 &&
         length <= 64 &&
 
-        // Không vượt giới hạn của bcrypt
         Buffer.byteLength(password, "utf8") <= 72 &&
 
-        // Có ít nhất một chữ hoa
         /\p{Lu}/u.test(password) &&
 
-        // Có ít nhất một chữ thường
         /\p{Ll}/u.test(password) &&
 
-        // Có ít nhất một chữ số
         /[0-9]/.test(password) &&
 
-        // Có ít nhất một ký tự đặc biệt
         /[^\p{L}\p{N}\s]/u.test(password) &&
 
-        // Không chứa ký tự điều khiển
         !/\p{Cc}/u.test(password)
     );
 }
@@ -359,7 +351,7 @@ router.post(
                 return fail(
                     res,
                     400,
-                    "Mật khẩu phải từ 15 đến 64 ký tự, tối đa 72 byte, có chữ hoa, chữ thường, chữ số và ký tự đặc biệt!"
+                    "Mật khẩu phải từ 8 đến 64 ký tự, tối đa 72 byte, có chữ hoa, chữ thường, chữ số và ký tự đặc biệt!"
                 );
             }
 

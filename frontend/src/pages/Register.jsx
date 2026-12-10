@@ -140,9 +140,9 @@ function Register() {
     const passwordRules = [
 
         {
-            label: "Từ 15 đến 64 ký tự",
+            label: "Từ 8 đến 64 ký tự",
             valid:
-                passwordLength >= 15 &&
+                passwordLength >= 8 &&
                 passwordLength <= 64
         },
 
@@ -865,7 +865,7 @@ function Register() {
 
                                         className="form-control"
 
-                                        placeholder="Từ 15 đến 64 ký tự"
+                                        placeholder="Từ 8 đến 64 ký tự"
 
                                         value={form.password}
 
