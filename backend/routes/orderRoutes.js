@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const db = require("../config/database");
+const { estimateDelivery, productCode, decorateOrder } = require("../utils/delivery");
 
 const {
     authMiddleware,
@@ -156,7 +157,7 @@ router.post("/", authMiddleware, async (req, res) => {
 
         // LẤY TÊN VÀ GIÁ THẬT TỪ MYSQL
         const [products] = await conn.query(
-            `SELECT id, name, price
+            `SELECT id, name, price, image
              FROM products
              WHERE id IN (?)`,
             [ids]
@@ -219,6 +220,8 @@ router.post("/", authMiddleware, async (req, res) => {
             items.push({
                 product_id: id,
                 product_name: product.name,
+                product_code: productCode(id),
+                image: product.image,
                 quantity: quantity,
                 unit_price: cents / 100
             });
@@ -274,6 +277,8 @@ router.post("/", authMiddleware, async (req, res) => {
             [values]
         );
 
+        // Lấy ngày tạo từ MySQL để ngày dự kiến không thay đổi khi tải lại.
+        const [[saved]] = await conn.query("SELECT * FROM orders WHERE id = ?", [orderId]);
         // Hoàn tất Transaction
         await conn.commit();
 
@@ -289,13 +294,8 @@ router.post("/", authMiddleware, async (req, res) => {
             orderId,
 
             order: {
-                id: orderId,
-                user_id: userId,
-                receiver_name: receiverName,
-                phone,
-                address,
+                ...decorateOrder(saved),
                 total_amount: Number(totalAmount),
-                status: "pending",
                 items
             }
         });
@@ -333,6 +333,46 @@ router.post("/", authMiddleware, async (req, res) => {
             conn.release();
         }
     }
+});
+
+// Chỉ lấy chi tiết thuộc các đơn đã được lọc quyền ở truy vấn trước.
+async function enrichOrders(orders) {
+    if (!orders.length) return [];
+    const [items] = await db.promise().query(
+        `SELECT oi.*, p.image FROM order_items oi
+         LEFT JOIN products p ON p.id = oi.product_id
+         WHERE oi.order_id IN (?) ORDER BY oi.id ASC`,
+        [orders.map(o => o.id)]
+    );
+    const grouped = new Map();
+    for (const item of items) {
+        const key = Number(item.order_id);
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push({...item, product_code:productCode(item.product_id)});
+    }
+    return orders.map(o => ({...decorateOrder(o), order_items:grouped.get(Number(o.id)) || []}));
+}
+
+// Dự kiến giao hàng trước khi đặt. Không lưu địa chỉ ở API này.
+router.post('/estimate', (req,res) => {
+    const address = req.body?.address;
+    if (typeof address !== 'string' || !address.trim() || address.length > 1000) return fail(res,400,'Vui lòng nhập địa chỉ hợp lệ.');
+    return res.json({status:'success',delivery_estimate:estimateDelivery(address)});
+});
+
+// Khách chỉ hủy đơn của chính mình khi còn pending. UPDATE nguyên tử chống race với admin.
+router.put('/:id/cancel', authMiddleware, async (req,res) => {
+    const id = positiveInt(req.params.id);
+    if (!id) return fail(res,400,'Mã đơn không hợp lệ.');
+    try {
+        const [result] = await db.promise().query(
+            "UPDATE orders SET status='cancelled' WHERE id=? AND user_id=? AND status='pending'", [id,req.user.id]);
+        if (!result.affectedRows) {
+            const [rows] = await db.promise().query('SELECT status FROM orders WHERE id=? AND user_id=?',[id,req.user.id]);
+            return rows.length ? fail(res,409,'Chỉ hủy được đơn đang chờ xác nhận.') : fail(res,404,'Không tìm thấy đơn hàng.');
+        }
+        return res.json({status:'success',message:'Đã hủy đơn hàng.',orderId:id});
+    } catch(err) { console.error('Lỗi hủy đơn:',err.message); return fail(res,500,'Không thể hủy đơn hàng.'); }
 });
 
 // ========================================
@@ -395,7 +435,7 @@ router.get(
 
             return res.json({
                 status: "success",
-                orders
+                orders: await enrichOrders(orders)
             });
 
         } catch (err) {
@@ -432,52 +472,7 @@ router.get(
                 "SELECT * FROM orders ORDER BY id DESC"
             );
 
-            if (!orders.length) {
-
-                return res.json({
-                    status: "success",
-                    orders: []
-                });
-            }
-
-            // Lấy chi tiết sản phẩm của các đơn hàng
-            const [items] = await db.promise().query(
-                `SELECT *
-                 FROM order_items
-                 WHERE order_id IN (?)
-                 ORDER BY id ASC`,
-                [orders.map(order => order.id)]
-            );
-
-            // Nhóm sản phẩm theo mã đơn hàng
-            const itemsByOrderId = new Map();
-
-            for (const item of items) {
-
-                const list =
-                    itemsByOrderId.get(item.order_id) || [];
-
-                list.push(item);
-
-                itemsByOrderId.set(
-                    item.order_id,
-                    list
-                );
-            }
-
-            // Trả đơn hàng kèm chi tiết sản phẩm
-            return res.json({
-
-                status: "success",
-
-                orders: orders.map(order => ({
-
-                    ...order,
-
-                    order_items:
-                        itemsByOrderId.get(order.id) || []
-                }))
-            });
+            return res.json({status:'success', orders: await enrichOrders(orders)});
 
         } catch (err) {
 
@@ -540,20 +535,18 @@ router.put(
 
         try {
 
+            const previous = {
+                pending: ['pending'], confirmed: ['pending','confirmed'],
+                shipping: ['confirmed','shipping'], completed: ['shipping','completed'],
+                cancelled: ['pending','confirmed','cancelled']
+            }[status];
             const [result] = await db.promise().query(
-                `UPDATE orders
-                 SET status = ?
-                 WHERE id = ?`,
-                [status, orderId]
+                `UPDATE orders SET status = ? WHERE id = ? AND status IN (?)`,
+                [status, orderId, previous]
             );
-
             if (!result.affectedRows) {
-
-                return fail(
-                    res,
-                    404,
-                    "Không tìm thấy đơn hàng."
-                );
+                const [rows] = await db.promise().query('SELECT status FROM orders WHERE id=?',[orderId]);
+                return rows.length ? fail(res,409,'Trạng thái đã thay đổi hoặc không thể chuyển sang trạng thái này.') : fail(res,404,'Không tìm thấy đơn hàng.');
             }
 
             return res.json({

@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { useCart } from "../context/CartContext";
 import { useAuth } from "../context/AuthContext";
-import { createOrder } from "../services/api";
+import { createOrder, estimateDeliveryAPI, cancelOrderAPI } from "../services/api";
+import {OrderProducts,OrderProgress} from "../components/OrderHistory";
+import {deliveryLabel,productCode} from "../utils/orderDisplay";
 
 function formatPrice(price) {
     return (Number(price) || 0).toLocaleString("vi-VN") + "đ";
@@ -19,8 +21,12 @@ function Checkout() {
     const { cart, cartTotal, clearCart } = useCart();
     const { user, token } = useAuth();
     const location = useLocation();
+    const navigate = useNavigate();
 
     const [loading, setLoading] = useState(false);
+    const submitting = useRef(false);
+    const [eta,setEta] = useState(null);
+    const [etaError,setEtaError] = useState(false);
 
     const [form, setForm] = useState({
         fullName: "",
@@ -32,6 +38,8 @@ function Checkout() {
 
     const [error, setError] = useState("");
     const [completedOrder, setCompletedOrder] = useState(null);
+    const [cancelling,setCancelling] = useState(false);
+    const [cancelError,setCancelError] = useState("");
 
     useEffect(() => {
         if (!user) return;
@@ -43,6 +51,15 @@ function Checkout() {
             address: current.address || user.address || ""
         }));
     }, [user]);
+
+    useEffect(()=>{
+        const address=form.address.trim();
+        setEta(null);setEtaError(false);
+        if(!address) return;
+        const controller=new AbortController();
+        const timer=setTimeout(async()=>{try{const data=await estimateDeliveryAPI(address,controller.signal);if(!controller.signal.aborted)setEta(data.delivery_estimate);}catch{if(!controller.signal.aborted)setEtaError(true);}},400);
+        return()=>{clearTimeout(timer);controller.abort();};
+    },[form.address]);
 
     const isLoggedIn = Boolean(token && user);
     const showAuthPrompt =
@@ -67,7 +84,7 @@ function Checkout() {
 
     async function handleSubmit(event) {
         event.preventDefault();
-        if (loading) return;
+        if (submitting.current) return;
         setError("");
 
         if (!token || !user) {
@@ -105,57 +122,22 @@ function Checkout() {
         };
 
         try {
+            submitting.current = true;
             setLoading(true);
 
             const data = await createOrder(orderData, token);
 
-            // Backend đã lấy tên và giá chính thức từ MySQL.
+            // MySQL là nguồn dữ liệu chính; không lưu địa chỉ / đơn mua vào localStorage.
             const savedOrder = data.order;
-            const orderId = savedOrder.id;
-
             const newOrder = {
-                id: "DH" + orderId,
-                createdAt: savedOrder.created_at || new Date().toISOString(),
-                status: "Chờ xác nhận",
-                paymentMethod: "COD",
-                customer: {
-                    ...form,
-                    fullName: savedOrder.receiver_name,
-                    phone: savedOrder.phone,
-                    address: savedOrder.address
-                },
-                items: savedOrder.items.map((item) => ({
-                    productId: item.product_id,
-                    name: item.product_name,
-                    price: Number(item.unit_price),
-                    quantity: Number(item.quantity),
-                    total: Number(item.unit_price) * Number(item.quantity)
-                })),
+                id: savedOrder.order_code || `DH${savedOrder.id}`,
+                numericId: savedOrder.id,
+                status: savedOrder.status,
+                customer: {fullName:savedOrder.receiver_name, phone:savedOrder.phone, address:savedOrder.address},
+                items: savedOrder.items || [],
+                delivery: savedOrder.delivery_estimate,
                 totalAmount: Number(savedOrder.total_amount)
             };
-
-            // ==================================
-            // 3. LƯU ĐƠN HÀNG
-            // ==================================
-
-            try {
-                const savedOrders = JSON.parse(
-                    localStorage.getItem("tech4student_orders") || "[]"
-                );
-
-                if (!Array.isArray(savedOrders)) {
-                    throw new Error("Dữ liệu đơn hàng không hợp lệ");
-                }
-
-                const updatedOrders = [newOrder, ...savedOrders];
-
-                localStorage.setItem(
-                    "tech4student_orders",
-                    JSON.stringify(updatedOrders)
-                );
-            } catch (storageError) {
-                console.error(storageError);
-            }
 
             clearCart();
             setCompletedOrder(newOrder);
@@ -165,6 +147,7 @@ function Checkout() {
                 err.message || "Không thể đặt hàng. Vui lòng thử lại."
             );
         } finally {
+            submitting.current = false;
             setLoading(false);
         }
     }
@@ -172,6 +155,14 @@ function Checkout() {
     // ==================================
     // 4. GIAO DIỆN SAU KHI ĐẶT HÀNG
     // ==================================
+
+    async function cancelCompletedOrder() {
+        if(cancelling || !completedOrder || !window.confirm(`Hủy đơn ${completedOrder.id}?`)) return;
+        setCancelling(true);setCancelError('');
+        try { await cancelOrderAPI(completedOrder.numericId,token);navigate('/gio-hang?tab=orders',{replace:true}); }
+        catch(err){setCancelError(err.message||'Không thể hủy đơn. Hãy mở Đơn mua để cập nhật trạng thái.');}
+        finally {setCancelling(false);}
+    }
 
     if (completedOrder) {
         return (
@@ -229,9 +220,18 @@ function Checkout() {
                         </p>
                     </div>
 
+                    <div className="order-history-card mt-3 text-start">
+                        <h5 className="fw-bold">Sản phẩm đã đặt</h5>
+                        <OrderProgress status={completedOrder.status}/>
+                        <OrderProducts items={completedOrder.items}/>
+                        <div className="order-eta"><i className="bi bi-truck me-2"/>Dự kiến giao: {deliveryLabel(completedOrder.delivery)} (mô phỏng)</div>
+                    </div>
+                    {cancelError&&<div className="alert alert-warning mt-3">{cancelError}</div>}
+                    <Link to="/gio-hang?tab=orders" className="btn btn-danger mt-3 me-2">Theo dõi đơn mua</Link>
+                    {completedOrder.status==='pending'&&<button type="button" className="btn btn-outline-danger mt-3 me-2" onClick={cancelCompletedOrder} disabled={cancelling}>{cancelling?'Đang hủy...':'Hủy đơn'}</button>}
                     <Link
                         to="/san-pham"
-                        className="btn btn-danger mt-3"
+                        className="btn btn-outline-danger mt-3"
                     >
                         Tiếp tục mua sắm
                     </Link>
@@ -442,6 +442,7 @@ function Checkout() {
 
                                     <div className="flex-grow-1">
                                         <h6>{item.name}</h6>
+                                        <small className="d-block text-muted">Mã SP: {productCode(item.id)}</small>
 
                                         <span>
                                             Số lượng: {item.quantity}
@@ -458,6 +459,7 @@ function Checkout() {
 
                             <hr />
 
+                            <div className="order-eta mb-3"><i className="bi bi-truck me-2"/><span>{eta ? <>Dự kiến giao: <strong>{deliveryLabel(eta)}</strong> ({eta.min_days}–{eta.max_days} ngày)</> : etaError ? 'Chưa tải được thời gian dự kiến.' : form.address.trim() ? 'Đang tính thời gian giao...' : 'Nhập địa chỉ để xem thời gian giao dự kiến.'}<small className="d-block">Giao hàng mô phỏng, không phải cam kết vận chuyển.</small></span></div>
                             <div className="checkout-total">
                                 <span>Tổng dự kiến</span>
 

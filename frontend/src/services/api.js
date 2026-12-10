@@ -239,3 +239,13 @@ export async function getMyOrders(token) {
         headers,
     });
 }
+// Ước tính giao hàng (mô phỏng, không lưu địa chỉ)
+export function estimateDeliveryAPI(address, signal) {
+    return request('/orders/estimate',{method:'POST',body:JSON.stringify({address}),signal});
+}
+export function cancelOrderAPI(id,token) {
+    return request(`/orders/${encodeURIComponent(id)}/cancel`,{method:'PUT',headers:{Authorization:`Bearer ${token}`}});
+}
+export function supportChatAPI(message,history,token) {
+    return request('/support/chat',{method:'POST',headers:token?{Authorization:`Bearer ${token}`}:{},body:JSON.stringify({message,history})});
+}

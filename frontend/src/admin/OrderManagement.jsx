@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import {deliveryLabel,productCode} from "../utils/orderDisplay";
 import { useAuth } from "../context/AuthContext";
 
 const STATUS_OPTIONS = [
@@ -9,19 +10,10 @@ const STATUS_OPTIONS = [
     { value: "cancelled", label: "Đã hủy" }
 ];
 
-const LIST_ENDPOINTS = [
-    "/api/orders/admin/all",
-    "/api/admin/orders",
-    "/api/orders"
-];
+const transitions = {pending:["pending","confirmed","cancelled"],confirmed:["confirmed","shipping","cancelled"],shipping:["shipping","completed"],completed:["completed"],cancelled:["cancelled"]};
 
-function getStatusEndpoints(orderId) {
-    return [
-        `/api/orders/admin/${orderId}/status`,
-        `/api/admin/orders/${orderId}/status`,
-        `/api/orders/${orderId}/status`
-    ];
-}
+const LIST_ENDPOINTS = ["/api/orders/admin/all"];
+function getStatusEndpoints(orderId) { return [`/api/orders/admin/${orderId}/status`]; }
 
 function formatPrice(price) {
     return (Number(price) || 0).toLocaleString("vi-VN") + "đ";
@@ -147,6 +139,7 @@ function OrderManagement() {
             );
             await loadOrders();
         } catch (err) {
+            await loadOrders();
             setError(err.message || "Lỗi cập nhật trạng thái.");
         } finally {
             setUpdatingId(null);
@@ -196,7 +189,7 @@ function OrderManagement() {
                                     const currentStatus = order.status || "pending";
                                     return (
                                         <tr key={id}>
-                                            <td className="fw-bold">#{id}</td>
+                                            <td className="fw-bold">{order.order_code || `#${id}`}</td>
                                             <td>{order.receiver_name || order.fullName || "-"}</td>
                                             <td>{order.phone || "-"}</td>
                                             <td>{order.address || "-"}</td>
@@ -205,17 +198,18 @@ function OrderManagement() {
                                             </td>
                                             <td>
                                                 {formatDate(order.created_at || order.createdAt)}
+                                                {!['cancelled','completed'].includes(currentStatus)&&<small className="d-block text-muted">Dự kiến: {deliveryLabel(order.delivery_estimate)}</small>}
                                             </td>
                                             <td>
                                                 <select
                                                     className="form-select form-select-sm w-auto"
                                                     value={currentStatus}
-                                                    disabled={updatingId === id}
+                                                    disabled={updatingId === id || ["cancelled","completed"].includes(currentStatus)}
                                                     onChange={(e) =>
                                                         handleStatusChange(id, e.target.value)
                                                     }
                                                 >
-                                                    {STATUS_OPTIONS.map((opt) => (
+                                                    {STATUS_OPTIONS.filter(opt=>(transitions[currentStatus]||[]).includes(opt.value)).map((opt) => (
                                                         <option key={opt.value} value={opt.value}>
                                                             {opt.label}
                                                         </option>
@@ -291,6 +285,7 @@ function OrderManagement() {
                                                     {item.product_name ||
                                                         item.name ||
                                                         `Sản phẩm #${item.product_id}`}
+                                                    <small className="d-block text-muted">Mã SP: {item.product_code || productCode(item.product_id)}</small>
                                                 </td>
                                                 <td>{qty}</td>
                                                 <td>{formatPrice(unitPrice)}</td>

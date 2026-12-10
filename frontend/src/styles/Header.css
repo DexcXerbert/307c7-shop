@@ -68,3 +68,4 @@
   .ts-header__user-name { max-width: 105px; }
   .ts-category-nav__inner { gap: 22px; }
 }
+@media (max-width:1200px) { .ts-header__inner{flex-wrap:wrap;gap:12px;padding-top:10px;padding-bottom:10px}.ts-header__search{order:3;width:100%;flex:1 0 100%}.ts-header__actions{flex-wrap:wrap;gap:6px} }

@@ -78,6 +78,8 @@ function Header() {
               )}
             </Link>
 
+            <Link to="/gio-hang?tab=orders" title="Đơn mua"><i className="bi bi-bag-check me-1"/>Đơn mua</Link>
+
             {isLoggedIn ? (
               <>
                 {isAdminUser(user) && (

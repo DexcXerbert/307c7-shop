@@ -1,6 +1,9 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { useCart } from "../context/CartContext";
+import { useAuth } from "../context/AuthContext";
+import OrderHistory from "../components/OrderHistory";
+import {productCode} from "../utils/orderDisplay";
 
 
 // Định dạng tiền Việt Nam
@@ -12,6 +15,9 @@ function formatPrice(price) {
 
 
 function Cart() {
+    const [params,setParams] = useSearchParams();
+    const {token,user} = useAuth();
+    const tab = params.get("tab") === "orders" ? "orders" : "cart";
 
     const {
 
@@ -45,9 +51,14 @@ function Cart() {
             </h2>
 
 
-            {/* KIỂM TRA GIỎ HÀNG RỖNG */}
+            <div className="cart-view-switch" aria-label="Giỏ hàng và đơn mua">
+                <button type="button" className={`btn ${tab==='cart'?'btn-danger':'btn-outline-secondary'}`} onClick={()=>setParams({})}><i className="bi bi-cart3 me-2"/>Giỏ hàng</button>
+                <button type="button" className={`btn ${tab==='orders'?'btn-danger':'btn-outline-secondary'}`} onClick={()=>setParams({tab:'orders'})}><i className="bi bi-bag-check me-2"/>Đơn mua</button>
+            </div>
+            {tab==='orders' ? <OrderHistory key={token||'guest'} token={user?token:null}/> : (
+            /* KIỂM TRA GIỎ HÀNG RỖNG */
 
-            {cart.length === 0 ? (
+            cart.length === 0 ? (
 
                 <div className="cart-empty">
 
@@ -103,6 +114,7 @@ function Cart() {
                                         <h6>
                                             {item.name}
                                         </h6>
+                                        <small className="text-muted">Mã SP: {productCode(item.id)}</small>
 
                                         <p>
                                             {formatPrice(item.price)}
@@ -282,7 +294,7 @@ function Cart() {
 
                 </div>
 
-            )}
+            ))}
 
         </div>
 

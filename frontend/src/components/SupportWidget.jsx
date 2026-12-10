@@ -1,84 +1,21 @@
-import { useState } from "react";
-import { Link } from "react-router";
-import "./SupportWidget.css";
-
-const QUICK_QUESTIONS = [
-  "Tư vấn laptop học tập & code cho sinh viên",
-  "Hỗ trợ chọn laptop Gaming / đồ họa",
-  "Chính sách bảo hành & ưu đãi Giáng sinh",
-];
-
-function SupportWidget() {
-  const [open, setOpen] = useState(false);
-  const [selectedTopic, setSelectedTopic] = useState(QUICK_QUESTIONS[0]);
-
-  return (
-    <div className="support-widget-wrap">
-      {open && (
-        <div className="support-popup" role="dialog" aria-label="Tư vấn khách hàng 307C7">
-          <div className="support-popup__header">
-            <div>
-              <strong>Tư vấn viên 307C7</strong>
-              <div className="support-popup__status">
-                <span className="support-dot" /> Hỗ trợ sinh viên nhanh chóng
-              </div>
-            </div>
-            <button
-              type="button"
-              className="support-popup__close"
-              aria-label="Đóng khung tư vấn"
-              onClick={() => setOpen(false)}
-            >
-              ×
-            </button>
-          </div>
-
-          <div className="support-popup__body">
-            <p className="support-popup__greeting">
-              Chào bạn! Bạn đang cần hỗ trợ chọn thiết bị nào cho mùa Giáng sinh này?
-            </p>
-
-            <div className="support-topics">
-              {QUICK_QUESTIONS.map((topic) => (
-                <button
-                  key={topic}
-                  type="button"
-                  className={`support-topic-btn ${
-                    selectedTopic === topic ? "is-active" : ""
-                  }`}
-                  onClick={() => setSelectedTopic(topic)}
-                >
-                  {topic}
-                </button>
-              ))}
-            </div>
-
-            <div className="support-popup__actions">
-              <Link
-                to="/san-pham"
-                className="btn btn-danger btn-sm w-100 fw-semibold"
-                onClick={() => setOpen(false)}
-              >
-                Xem sản phẩm phù hợp →
-              </Link>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <button
-        type="button"
-        className="support-fab-btn"
-        aria-label="Tư vấn khách hàng"
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        <span className="support-fab-btn__icon" aria-hidden="true">
-          <i className="bi bi-headset" />
-        </span>
-        <span className="support-fab-btn__text">Tư vấn</span>
-      </button>
-    </div>
-  );
+import {useEffect,useRef,useState} from 'react';
+import {Link} from 'react-router';
+import {useAuth} from '../context/AuthContext';
+import {supportChatAPI} from '../services/api';
+import {money,productCode} from '../utils/orderDisplay';
+import './SupportWidget.css';
+const quick=['Laptop học tập, lập trình dưới 20 triệu','Laptop chơi Valorant dưới 25 triệu','Thời gian giao hàng và cách hủy đơn'];
+const greeting={role:'assistant',content:'Chào bạn! Mình có thể tư vấn laptop, phụ kiện theo ngân sách và hướng dẫn theo dõi đơn hàng. Không gửi mật khẩu, OTP hoặc thông tin cá nhân vào chat.'};
+function Chat({token}) {
+    const [open,setOpen]=useState(false);const [messages,setMessages]=useState([greeting]);const [input,setInput]=useState('');const [loading,setLoading]=useState(false);const [error,setError]=useState('');const busy=useRef(false);const bottom=useRef(null);
+    useEffect(()=>{if(open)bottom.current?.scrollIntoView({block:'nearest'});},[messages,open,loading]);
+    async function send(text){text=text.trim();if(!text||busy.current)return;busy.current=true;setLoading(true);setError('');setInput('');setMessages(prev=>[...prev,{role:'user',content:text}]);try{const data=await supportChatAPI(text,messages.slice(-6).map(({role,content})=>({role,content})),token);setMessages(prev=>[...prev,{role:'assistant',content:data.reply,mode:data.mode,products:data.products||[]}]);}catch(err){setError(err.message||'Chưa thể tư vấn.');setInput(text);}finally{setLoading(false);busy.current=false;}}
+    return <div className="support-widget-wrap">
+        {open&&<div className="support-popup support-chat" role="dialog" aria-label="Trợ lý tư vấn 307C7"><div className="support-popup__header"><div><strong><i className="bi bi-stars me-2"/>Trợ lý tư vấn 307C7</strong><div className="support-popup__status"><span className="support-dot"/>Tư vấn sản phẩm</div></div><button type="button" className="support-popup__close" aria-label="Đóng" onClick={()=>setOpen(false)}>×</button></div>
+            <div className="support-chat-log" role="log" aria-live="polite">{messages.map((m,i)=><div key={i} className={`support-chat-message ${m.role}`}><div className="support-chat-text">{m.content}</div>{m.mode&&<small className="support-chat-mode">{m.mode==='ai'?'AI · tham khảo':m.mode==='catalog-fallback'?'AI chưa sẵn sàng · tư vấn theo danh mục':'Tư vấn theo danh mục'}</small>}{m.products?.map(p=><Link key={p.id} className="support-product-link" to={`/san-pham/${p.id}`} onClick={()=>setOpen(false)}><span>{p.name}<small className="d-block">{productCode(p.id)} · {money(p.price)}</small></span><i className="bi bi-chevron-right"/></Link>)}</div>)}{loading&&<div className="support-chat-message assistant">Đang tư vấn...</div>}<div ref={bottom}/></div>
+            <div className="support-chat-controls">{messages.length===1&&<div className="support-topics">{quick.map(q=><button type="button" key={q} className="support-topic-btn" disabled={loading} onClick={()=>send(q)}>{q}</button>)}</div>}{error&&<div className="alert alert-danger py-2 small mb-2" role="alert">{error}</div>}<form className="d-flex gap-2" onSubmit={e=>{e.preventDefault();send(input);}}><input className="form-control form-control-sm" placeholder="Nhập câu hỏi..." aria-label="Câu hỏi tư vấn" maxLength={600} value={input} onChange={e=>setInput(e.target.value)}/><button type="submit" className="btn btn-danger btn-sm" disabled={loading||!input.trim()} aria-label="Gửi"><i className="bi bi-send"/></button></form><small className="text-muted d-block mt-2">{token?'AI khi được cấu hình; câu trả lời cần kiểm chứng.':'Đăng nhập để dùng AI khi được cấu hình.'}</small><button type="button" className="btn btn-link btn-sm p-0 mt-1" disabled={loading} onClick={()=>{setMessages([greeting]);setError('');setInput('');}}>Xóa hội thoại</button></div>
+        </div>}
+        <button type="button" className="support-fab-btn" aria-label="Tư vấn khách hàng" onClick={()=>setOpen(v=>!v)}><span className="support-fab-btn__icon"><i className="bi bi-headset"/></span><span className="support-fab-btn__text">Tư vấn AI</span></button>
+    </div>;
 }
-
-export default SupportWidget;
+export default function SupportWidget(){const {token}=useAuth();return <Chat key={token||'guest'} token={token}/>;}
