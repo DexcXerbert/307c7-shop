@@ -3,7 +3,7 @@ import { useAuth } from "../context/AuthContext";
 
 const INITIAL_FORM = {
     name: "",
-    category: "",
+    category_id: "",
     description: "",
     price: "",
     stock: "",
@@ -25,6 +25,44 @@ function ProductManagement() {
     const { token } = useAuth();
 
     const [products, setProducts] = useState([]);
+    const [categories, setCategories] = useState([]);
+    const [imageMode, setImageMode] = useState("url");
+    const [imageFile, setImageFile] = useState(null);
+    const [preview, setPreview] = useState("");
+
+    useEffect(() => {
+        if (!imageFile) { setPreview(""); return; }
+        const url = URL.createObjectURL(imageFile);
+        setPreview(url);
+        return () => URL.revokeObjectURL(url);
+    }, [imageFile]);
+
+    function resetImage() {
+        setImageMode("url");
+        setImageFile(null);
+    }
+
+    function handleFile(e) {
+        const file = e.target.files?.[0];
+        setError("");
+        setImageFile(null);
+        if (!file) return;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 2 * 1024 * 1024) {
+            e.target.value = "";
+            setError("Chọn ảnh JPG, PNG hoặc WEBP, tối đa 2 MB.");
+            return;
+        }
+        setImageFile(file);
+    }
+
+    function readImage(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error("Không thể đọc ảnh."));
+            reader.readAsDataURL(file);
+        });
+    }
     const [form, setForm] = useState(INITIAL_FORM);
     const [editingId, setEditingId] = useState(null);
 
@@ -53,6 +91,13 @@ function ProductManagement() {
 
     useEffect(() => {
         loadProducts();
+        fetch("/api/products/categories")
+            .then(async res => {
+                const data = await res.json();
+                if (!res.ok || !Array.isArray(data.data)) throw new Error("Không thể tải danh mục.");
+                setCategories(data.data);
+            })
+            .catch(err => setError(err.message));
     }, []);
 
     function handleChange(e) {
@@ -64,9 +109,10 @@ function ProductManagement() {
         setError("");
         setMessage("");
         setEditingId(product.id);
+        resetImage();
         setForm({
             name: product.name || "",
-            category: product.category || "",
+            category_id: product.category_id ?? "",
             description: product.description || product.specs || "",
             price: product.price ?? "",
             stock: product.stock ?? product.quantity ?? "",
@@ -78,11 +124,13 @@ function ProductManagement() {
     function handleCancelEdit() {
         setEditingId(null);
         setForm(INITIAL_FORM);
+        resetImage();
         setError("");
     }
 
     async function handleSubmit(e) {
         e.preventDefault();
+        if (submitting) return;
         setError("");
         setMessage("");
 
@@ -90,22 +138,31 @@ function ProductManagement() {
             setError("Vui lòng nhập tên sản phẩm.");
             return;
         }
-        if (Number(form.price) < 0 || form.price === "") {
+        if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0 || form.price === "") {
             setError("Vui lòng nhập giá sản phẩm hợp lệ.");
             return;
         }
-        if (Number(form.stock) < 0 || form.stock === "") {
+        if (!Number.isInteger(Number(form.stock)) || Number(form.stock) < 0 || form.stock === "") {
             setError("Vui lòng nhập số lượng tồn kho hợp lệ.");
+            return;
+        }
+
+        if (imageMode === "url" && !form.image.trim()) {
+            setError("Vui lòng nhập đường dẫn ảnh hoặc chọn tải ảnh lên.");
+            return;
+        }
+        if (imageMode === "file" && !imageFile) {
+            setError("Vui lòng chọn một ảnh từ máy tính.");
             return;
         }
 
         const payload = {
             name: form.name.trim(),
-            category: form.category.trim(),
+            category_id: form.category_id === "" ? null : Number(form.category_id),
             description: form.description.trim(),
             price: Number(form.price),
             stock: Number(form.stock),
-            image: form.image.trim()
+            image: imageMode === "url" ? form.image.trim() : ""
         };
 
         const isEditing = editingId !== null;
@@ -114,10 +171,11 @@ function ProductManagement() {
 
         try {
             setSubmitting(true);
+            if (imageMode === "file") payload.image_data = await readImage(imageFile);
             const res = await fetch(url, {
                 method,
                 headers: {
-                    "Content-Type": "application/json",
+                    "Content-Type": imageMode === "file" ? "application/vnd.307c7.product+json" : "application/json",
                     Authorization: `Bearer ${token}`
                 },
                 body: JSON.stringify(payload)
@@ -136,6 +194,7 @@ function ProductManagement() {
             );
             setEditingId(null);
             setForm(INITIAL_FORM);
+            resetImage();
             await loadProducts();
         } catch (err) {
             setError(err.message || "Lỗi lưu sản phẩm.");
@@ -205,14 +264,10 @@ function ProductManagement() {
 
                         <div className="col-md-6">
                             <label className="form-label">Danh mục</label>
-                            <input
-                                type="text"
-                                name="category"
-                                className="form-control"
-                                placeholder="Ví dụ: Gaming hoặc Văn phòng"
-                                value={form.category}
-                                onChange={handleChange}
-                            />
+                            <select name="category_id" className="form-select" value={form.category_id} onChange={handleChange}>
+                                <option value="">Chưa phân loại</option>
+                                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                            </select>
                         </div>
 
                         <div className="col-md-4">
@@ -241,16 +296,35 @@ function ProductManagement() {
                             />
                         </div>
 
-                        <div className="col-md-4">
-                            <label className="form-label">Đường dẫn hình ảnh (image)</label>
-                            <input
-                                type="text"
-                                name="image"
-                                className="form-control"
-                                placeholder="/anhlaptop/laptop2.png"
-                                value={form.image}
-                                onChange={handleChange}
-                            />
+                        <div className="col-12">
+                            <div className="border rounded p-3">
+                                <label className="form-label fw-semibold">Hình ảnh sản phẩm *</label>
+                                <p className="text-muted small mb-2">Chỉ chọn một trong hai cách. Khi sửa sản phẩm, có thể giữ nguyên ảnh cũ.</p>
+                                <div className="d-flex flex-wrap gap-3 mb-3">
+                                    <label className="form-check-label">
+                                        <input type="radio" name="imageMode" className="form-check-input me-2" checked={imageMode === "url"} disabled={submitting} onChange={() => {setImageMode("url"); setImageFile(null);}} />
+                                        Nhập đường dẫn ảnh
+                                    </label>
+                                    <label className="form-check-label">
+                                        <input type="radio" name="imageMode" className="form-check-input me-2" checked={imageMode === "file"} disabled={submitting} onChange={() => setImageMode("file")} />
+                                        Tải ảnh từ máy tính
+                                    </label>
+                                </div>
+                                {imageMode === "url" ? (
+                                    <input type="text" name="image" className="form-control" placeholder="/anhlaptop/laptop2.png hoặc https://..." value={form.image} onChange={handleChange} maxLength={255} disabled={submitting} required />
+                                ) : (
+                                    <>
+                                        <input type="file" className="form-control" accept="image/jpeg,image/png,image/webp" onChange={handleFile} disabled={submitting} required />
+                                        <small className="text-muted">JPG, PNG, WEBP · tối đa 2 MB</small>
+                                    </>
+                                )}
+                                {(imageMode === "file" ? preview : form.image.trim()) && (
+                                    <div className="mt-3">
+                                        <small className="d-block text-muted mb-2">Xem trước ảnh</small>
+                                        <img src={imageMode === "file" ? preview : resolveImageSrc(form.image)} alt="Ảnh xem trước" className="border rounded" style={{width:180,height:135,objectFit:"contain"}} />
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
                         <div className="col-12">
@@ -333,7 +407,7 @@ function ProductManagement() {
                                             />
                                         </td>
                                         <td className="fw-semibold">{product.name}</td>
-                                        <td>{product.category || "-"}</td>
+                                        <td>{product.category_name || product.category || "-"}</td>
                                         <td className="text-danger fw-bold">
                                             {formatPrice(product.price)}
                                         </td>
