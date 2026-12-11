@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router';
 import { useAuth } from '../context/AuthContext';
 import { shopAPI, resetAPI } from '../services/api';
@@ -36,11 +36,11 @@ function useFeedback() {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const running = useRef(false);
   const run = useCallback(async (fn) => {
-    setBusy((prev) => {
-      if (prev) return true;
-      return true;
-    });
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
     setError('');
     setMessage('');
     try {
@@ -48,6 +48,7 @@ function useFeedback() {
     } catch (e) {
       setError(e.message || 'Đã có lỗi xảy ra.');
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);
@@ -63,16 +64,21 @@ export function QuestionBoard({ adminMode = false }) {
   const [loading, setLoading] = useState(true);
   const fb = useFeedback();
 
+  const questionLoading = useRef(false);
   const load = useCallback(async () => {
+    if (questionLoading.current) return;
+    questionLoading.current = true;
     try {
       const d = await shopAPI('/questions');
       setQuestions(d.questions || []);
+      fb.setError('');
     } catch (e) {
       fb.setError(e.message);
     } finally {
+      questionLoading.current = false;
       setLoading(false);
     }
-  }, [fb]);
+  }, [fb.setError]);
 
   useEffect(() => {
     load();
@@ -218,13 +224,16 @@ export function AccountPage() {
   const fb = useFeedback();
 
   const load = useCallback(async () => {
-    const [p, a, f, n] = await Promise.all(
-      ['/profile', '/addresses', '/favorites', '/notifications'].map((path) => shopAPI(path, token))
+    const results = await Promise.allSettled(
+      ['/profile', '/addresses', '/favorites', '/notifications'].map(path => shopAPI(path, token))
     );
-    setProfile(p.user);
-    setAddresses(a.addresses || []);
-    setFavorites(f.products || []);
-    setNotifications(n.notifications || []);
+    const [p,a,f,n]=results;
+    if(p.status==='fulfilled') setProfile(p.value.user);
+    if(a.status==='fulfilled') setAddresses(a.value.addresses || []);
+    if(f.status==='fulfilled') setFavorites(f.value.products || []);
+    if(n.status==='fulfilled') setNotifications(n.value.notifications || []);
+    const errors=results.filter(r=>r.status==='rejected').map(r=>r.reason.message);
+    if(errors.length) fb.setError(errors.join(' | '));
   }, [token]);
 
   useEffect(() => {
@@ -236,7 +245,7 @@ export function AccountPage() {
       setFavorites([]);
       setNotifications([]);
     }
-  }, [token, load, fb]);
+  }, [token, load, fb.run]);
 
   if (!token) {
     return (
@@ -269,6 +278,7 @@ export function AccountPage() {
         ))}
       </div>
       <Alert {...fb} />
+      {fb.error && <button type="button" className="btn btn-outline-secondary mb-3" disabled={fb.busy} onClick={()=>fb.run(load)}>Tải lại dữ liệu tài khoản</button>}
 
       {tab === 'profile' && profile && (
         <form
@@ -471,29 +481,30 @@ export function AccountPage() {
 export function NotificationLink() {
   const { token } = useAuth();
   const [count, setCount] = useState(0);
-
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
-    setCount(0);
+    setCount(0);setUnavailable(false);
     if (!token) return;
-    let active = true;
-    const load = () =>
-      shopAPI('/notifications', token)
-        .then((d) => {
-          if (active) setCount(d.unread || 0);
-        })
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 15000);
-    return () => {
-      active = false;
-      clearInterval(t);
+    const controller = new AbortController();
+    let busy = false;
+    const load = async () => {
+      if (busy || controller.signal.aborted) return;
+      busy = true;
+      try {
+        const d = await shopAPI('/notifications', token, 'GET', undefined, controller.signal);
+        if (!controller.signal.aborted) {setCount(d.unread || 0);setUnavailable(false);}
+      } catch {
+        if (!controller.signal.aborted) setUnavailable(true);
+      } finally {busy=false;}
     };
+    load();
+    const timer = setInterval(load, 15000);
+    return () => {controller.abort();clearInterval(timer);};
   }, [token]);
-
   return token ? (
-    <Link to="/tai-khoan?tab=notifications" title="Thông báo">
+    <Link to="/tai-khoan?tab=notifications" title={unavailable ? 'Chưa tải được thông báo. Mở trang tài khoản để kiểm tra.' : 'Thông báo'} aria-label={unavailable ? 'Thông báo chưa tải được' : 'Thông báo'}>
       <i className="bi bi-bell" />
-      {count > 0 && ` ${count}`}
+      {unavailable ? ' !' : count > 0 ? ` ${count}` : ''}
     </Link>
   ) : null;
 }
@@ -501,100 +512,67 @@ export function NotificationLink() {
 export function ProductExtras({ id }) {
   const { token } = useAuth();
   const [reviews, setReviews] = useState([]);
-  const [stats, setStats] = useState({});
+  const [stats, setStats] = useState(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
-  const [fav, setFav] = useState(false);
+  const [fav, setFav] = useState(null);
+  const [eligible, setEligible] = useState(null);
+  const [reviewError, setReviewError] = useState('');
+  const [favError, setFavError] = useState('');
+  const [eligibilityError, setEligibilityError] = useState('');
+  const [revision, setRevision] = useState(0);
   const fb = useFeedback();
 
-  const load = useCallback(async () => {
-    const d = await shopAPI(`/reviews/${id}`);
-    setReviews(d.reviews || []);
-    setStats(d.stats || {});
-    if (token) {
-      const f = await shopAPI('/favorites', token);
-      setFav((f.products || []).some((p) => String(p.id) === String(id)));
-    } else {
-      setFav(false);
-    }
-  }, [id, token]);
+  // Ba yêu cầu độc lập, tránh lỗi yêu thích làm mất đánh giá công khai.
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    setStats(null); setReviews([]); setReviewError('');
+    shopAPI(`/reviews/${id}`, undefined, 'GET', undefined, signal)
+      .then(d => { if (!signal.aborted) {setReviews(d.reviews || []);setStats(d.stats || {});} })
+      .catch(e => {if (!signal.aborted) setReviewError(e.message);});
+    return () => controller.abort();
+  }, [id, revision]);
 
   useEffect(() => {
-    setReviews([]);
-    setStats({});
-    setFav(false);
-    fb.run(load);
-  }, [id, token, load, fb]);
+    const controller = new AbortController();
+    const {signal} = controller;
+    setFav(null);setEligible(null);setFavError('');setEligibilityError('');
+    if (!token) return () => controller.abort();
+    shopAPI('/favorites', token, 'GET', undefined, signal)
+      .then(d => {if (!signal.aborted) setFav((d.products || []).some(p => String(p.id) === String(id)));})
+      .catch(e => {if (!signal.aborted) setFavError(e.message);});
+    shopAPI(`/reviews/${id}/eligibility`, token, 'GET', undefined, signal)
+      .then(d => {if (!signal.aborted) setEligible(d.eligible === true);})
+      .catch(e => {if (!signal.aborted) setEligibilityError(e.message);});
+    return () => controller.abort();
+  }, [id, token, revision]);
 
+  function retry() { setRevision(v => v + 1); }
   return (
     <section className="card p-4 mt-4">
       <h4>Đánh giá sản phẩm</h4>
-      <p>
-        <span className="text-warning">★</span>{' '}
-        {stats.count ? Number(stats.average).toFixed(1) : 'Chưa có điểm'} · {stats.count || 0} đánh giá
-      </p>
+      {reviewError ? <div className="alert alert-warning">Không tải được đánh giá: {reviewError}</div> : stats === null ? <p>Đang tải đánh giá...</p> : <p><span className="text-warning">★</span>{' '}{Number(stats.count) > 0 ? Number(stats.average).toFixed(1) : 'Chưa có điểm'} · {stats.count || 0} đánh giá</p>}
       <Alert {...fb} />
-      {token ? (
-        <>
-          <button
-            className="btn btn-outline-danger align-self-start mb-3"
-            disabled={fb.busy}
-            onClick={() =>
-              fb.run(async () => {
-                await shopAPI(`/favorites/${id}`, token, fav ? 'DELETE' : 'PUT');
-                setFav(!fav);
-              })
-            }
-          >
-            {fav ? '♥ Bỏ yêu thích' : '♡ Thêm yêu thích'}
-          </button>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              fb.run(async () => {
-                await shopAPI(`/reviews/${id}`, token, 'POST', { rating, comment });
-                setComment('');
-                await load();
-                fb.setMessage('Đã lưu đánh giá.');
-              });
-            }}
-          >
-            <label>Chấm sao (chỉ khách đã nhận hàng)</label>
-            <select
-              className="form-select mb-2"
-              value={rating}
-              onChange={(e) => setRating(Number(e.target.value))}
-            >
-              {[5, 4, 3, 2, 1].map((n) => (
-                <option key={n} value={n}>
-                  {'★'.repeat(n)} ({n}/5)
-                </option>
-              ))}
+      {(reviewError || favError || eligibilityError) && <button type="button" className="btn btn-outline-secondary align-self-start mb-3" onClick={retry} disabled={fb.busy}>Thử tải lại</button>}
+      {token ? <>
+        {favError && <div className="alert alert-warning">Không tải được yêu thích: {favError}</div>}
+        <button type="button" className="btn btn-outline-danger align-self-start mb-3" disabled={fb.busy || fav === null}
+          onClick={() => fb.run(async () => {await shopAPI(`/favorites/${id}`, token, fav ? 'DELETE' : 'PUT');setFav(!fav);})}>
+          {fav === null ? 'Yêu thích (chưa tải được trạng thái)' : fav ? '♥ Bỏ yêu thích' : '♡ Thêm yêu thích'}
+        </button>
+        {eligibilityError ? <div className="alert alert-warning">Không kiểm tra được quyền đánh giá: {eligibilityError}</div> : eligible === null ? <p className="text-muted">Đang kiểm tra quyền đánh giá...</p> : eligible === false ? <p className="text-muted">Bạn chỉ có thể đánh giá sau khi đơn chứa sản phẩm này đã hoàn thành và chưa hoàn trả.</p> :
+          <form onSubmit={e => {e.preventDefault();fb.run(async () => {await shopAPI(`/reviews/${id}`, token, 'POST', {rating, comment});setComment('');retry();fb.setMessage('Đã lưu đánh giá.');});}}>
+            <label htmlFor="review-rating">Chấm sao</label>
+            <select id="review-rating" className="form-select mb-2" value={rating} onChange={e => setRating(Number(e.target.value))}>
+              {[5,4,3,2,1].map(n => <option key={n} value={n}>{'★'.repeat(n)} ({n}/5)</option>)}
             </select>
-            <textarea
-              className="form-control mb-2"
-              maxLength={1000}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder="Nhận xét"
-            />
-            <button className="btn btn-danger" disabled={fb.busy}>
-              Gửi / cập nhật đánh giá
-            </button>
-          </form>
-        </>
-      ) : (
-        <Link to="/dang-nhap" state={{ from: `/san-pham/${id}` }}>
-          Đăng nhập để yêu thích hoặc đánh giá
-        </Link>
-      )}
+            <textarea className="form-control mb-2" maxLength={1000} value={comment} onChange={e => setComment(e.target.value)} placeholder="Nhận xét" />
+            <button className="btn btn-danger" disabled={fb.busy}>Gửi / cập nhật đánh giá</button>
+          </form>}
+      </> : <Link to="/dang-nhap" state={{from:`/san-pham/${id}`}}>Đăng nhập để yêu thích hoặc đánh giá</Link>}
       <hr />
-      {reviews.map((r) => (
-        <div className="border-bottom py-2" key={r.id}>
-          <strong>{r.full_name}</strong> <span className="text-warning">{'★'.repeat(r.rating)}</span>
-          <p className="mb-0">{r.comment}</p>
-        </div>
-      ))}
+      {reviews.map(r => <div className="border-bottom py-2" key={r.id}><strong>{r.full_name}</strong> <span className="text-warning">{'★'.repeat(Math.max(0,Math.min(5,Number(r.rating)||0)))}</span><p className="mb-0">{r.comment}</p></div>)}
     </section>
   );
 }
@@ -609,17 +587,16 @@ export function AdminExtras() {
   const fb = useFeedback();
 
   const load = useCallback(async () => {
-    const [v, r] = await Promise.all([
-      shopAPI('/admin/vouchers', token),
-      shopAPI('/admin/returns', token),
-    ]);
-    setVouchers(v.vouchers || []);
-    setReturns(r.returns || []);
+    const [v,r]=await Promise.allSettled([shopAPI('/admin/vouchers',token),shopAPI('/admin/returns',token)]);
+    if(v.status==='fulfilled') setVouchers(v.value.vouchers || []);
+    if(r.status==='fulfilled') setReturns(r.value.returns || []);
+    const errors=[v,r].filter(x=>x.status==='rejected').map(x=>x.reason.message);
+    if(errors.length) fb.setError(errors.join(' | '));
   }, [token]);
 
   useEffect(() => {
     if (token) fb.run(load);
-  }, [token, load, fb]);
+  }, [token, load, fb.run]);
 
   return (
     <div className="container py-4">
@@ -643,6 +620,7 @@ export function AdminExtras() {
         ))}
       </div>
       <Alert {...fb} />
+      {fb.error && <button type="button" className="btn btn-outline-secondary mb-3" disabled={fb.busy} onClick={()=>fb.run(load)}>Tải lại voucher và đổi trả</button>}
 
       {tab === 'questions' && <QuestionBoard adminMode />}
 

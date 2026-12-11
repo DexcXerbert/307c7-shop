@@ -19,56 +19,11 @@ const PORT = process.env.PORT || 3000;
 // 3. MIDDLEWARE
 // ==================================
 // app.use(cors());
+app.disable("x-powered-by");
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Đảm bảo bảng orders và order_items tồn tại đúng cấu trúc db_307c7
-db.query(
-    `
-    CREATE TABLE IF NOT EXISTS orders (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        user_id INT DEFAULT NULL,
-        receiver_name VARCHAR(100) NOT NULL,
-        phone VARCHAR(15) NOT NULL,
-        address TEXT NOT NULL,
-        total_amount DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-        status ENUM('pending', 'confirmed', 'shipping', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        CONSTRAINT fk_orders_user
-            FOREIGN KEY (user_id) REFERENCES users(id)
-            ON DELETE SET NULL
-    )
-    `,
-    (err) => {
-        if (err) {
-            console.error("Lỗi tạo bảng orders:", err.message);
-        }
-    }
-);
-
-db.query(
-    `
-    CREATE TABLE IF NOT EXISTS order_items (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        order_id INT NOT NULL,
-        product_id INT DEFAULT NULL,
-        product_name VARCHAR(200) NOT NULL,
-        quantity INT NOT NULL DEFAULT 1,
-        unit_price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
-        CONSTRAINT fk_order_items_order
-            FOREIGN KEY (order_id) REFERENCES orders(id)
-            ON DELETE CASCADE,
-        CONSTRAINT fk_order_items_product
-            FOREIGN KEY (product_id) REFERENCES products(id)
-            ON DELETE SET NULL
-    )
-    `,
-    (err) => {
-        if (err) {
-            console.error("Lỗi tạo bảng order_items:", err.message);
-        }
-    }
-);
+// Khởi tạo schema bằng db_307c7.sql và migrations; không chạy DDL đồng thời khi server khởi động.
 
 // ==================================
 // 4. ĐĂNG KÝ CÁC ROUTES
@@ -94,6 +49,7 @@ app.get("/api/health", (req, res) => {
         status: "success",
         message: "307C7 Backend đang hoạt động!",
         technology: "Node.js + Express",
+        release: "307c7-final-20261211",
         port: PORT,
     });
 });
@@ -125,6 +81,23 @@ app.get("/api/database", (req, res) => {
     });
 });
 
+// Kiểm tra schema thật; /health chỉ chứng minh Node đang chạy.
+const {checkSchema} = require("./utils/schema");
+app.get("/api/readiness", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+        const result = await checkSchema(db.promise());
+        if (!result.ready) {
+            console.warn("Schema missing:", result.missing.join(", "));
+            return res.status(503).json({status:"error",ready:false,message:"Database chưa đủ cấu trúc. Chạy migration 005 trên đúng schema DB_NAME."});
+        }
+        return res.json({status:"success",ready:true,message:"Đã tìm thấy đầy đủ các bảng và cột cần thiết."});
+    } catch (err) {
+        console.error("Schema check:",err.code || err.name);
+        return res.status(503).json({status:"error",ready:false,message:"Không kiểm tra được database. Xem Deploy Logs."});
+    }
+});
+
 const frontendPath = path.join(
     __dirname, "../frontend/dist"
 );
@@ -139,18 +112,28 @@ app.use("/api", (req, res) => {
 });
 
 // Hỗ trợ React Router khi deploy
-app.get(/.*/, (req, res) => {
+app.get(/.*/, (req, res, next) => {
     res.sendFile(
-        path.join(frontendPath, "index.html")
+        path.join(frontendPath, "index.html"),
+        err => { if (err) next(err); }
     );
+});
+
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = err.status === 413 ? 413 : err.status === 400 ? 400 : err.status === 404 ? 404 : 500;
+    if (status === 500) console.error("Request error:", err.code || err.name);
+    res.status(status).json({status:"error",message:status===413?"Dữ liệu quá lớn.":status===400?"Dữ liệu không hợp lệ.":status===404?"Không tìm thấy tài nguyên.":"Lỗi máy chủ."});
 });
 
 // ==================================
 // 6. KHỞI CHẠY SERVER
 // ==================================
-app.listen(PORT, "0.0.0.0", () => {
+if (require.main === module) app.listen(PORT, "0.0.0.0", () => {
     console.log("--------------------------------");
     console.log("307C7 BACKEND");
     console.log(`Server running on port ${PORT}`);
     console.log("--------------------------------");
 });
+
+module.exports = app;

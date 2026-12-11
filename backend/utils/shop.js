@@ -3,7 +3,15 @@ class HttpError extends Error { constructor(status,message){super(message);this.
 const reject=(status,message)=>{throw new HttpError(status,message);};
 const positiveId=v=>{if(typeof v!=="number"&&typeof v!=="string")return null;const n=Number(v);return Number.isSafeInteger(n)&&n>0&&n<=2147483647?n:null;};
 const text=(v,max)=>typeof v==='string'?v.trim().slice(0,max+1):'';
-const route=fn=>async(req,res)=>{try{await fn(req,res);}catch(e){if(!e.status)console.error('Shop:',e.code||e.message);res.status(e.status||500).json({status:'error',message:e.status?e.message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'});}};
+const route=fn=>async(req,res)=>{
+    try{await fn(req,res);}catch(e){
+        if(e instanceof HttpError)return res.status(e.status).json({status:'error',message:e.message});
+        console.error('Shop:',req.method,req.path,e.code||e.name);
+        if(['ER_NO_SUCH_TABLE','ER_BAD_FIELD_ERROR'].includes(e.code))return res.status(503).json({status:'error',message:'Cơ sở dữ liệu chưa đủ cấu trúc cho chức năng này. Admin cần kiểm tra migration.',code:'SCHEMA_NOT_READY'});
+        if(['ECONNREFUSED','ETIMEDOUT','PROTOCOL_CONNECTION_LOST','ER_CON_COUNT_ERROR','ER_ACCESS_DENIED_ERROR'].includes(e.code))return res.status(503).json({status:'error',message:'MySQL chưa sẵn sàng. Vui lòng thử lại sau.',code:'DATABASE_UNAVAILABLE'});
+        return res.status(500).json({status:'error',message:'Không thể xử lý yêu cầu. Vui lòng thử lại.'});
+    }
+};
 async function tx(fn){const c=await db.promise().getConnection();try{await c.beginTransaction();const data=await fn(c);await c.commit();return data;}catch(e){try{await c.rollback();}catch{}throw e;}finally{c.release();}}
 async function notify(c,userId,orderId,message){if(userId)await c.query('INSERT INTO notifications(user_id,order_id,message) VALUES(?,?,?)',[userId,orderId,message]);}
 async function voucher(c,code,subtotal,lock=false){if(!code)return {code:null,discount:0};const [[v]]=await c.query('SELECT *, (expires_at IS NULL OR expires_at>NOW()) AS valid_date FROM vouchers WHERE code=?'+(lock?' FOR UPDATE':''),[code]);if(!v||!v.active||!Number(v.valid_date)||v.used_count>=v.max_uses||subtotal<Number(v.min_order)*100)reject(400,'Voucher không hợp lệ, hết lượt hoặc chưa đủ giá trị đơn.');let discount=v.kind==='percent'?Math.floor(subtotal*Number(v.value)/100):Math.round(Number(v.value)*100);if(v.max_discount!=null)discount=Math.min(discount,Math.round(Number(v.max_discount)*100));return {code:v.code,discount:Math.max(0,Math.min(subtotal,discount))};}
