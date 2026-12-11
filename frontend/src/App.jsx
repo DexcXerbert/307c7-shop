@@ -38,6 +38,7 @@ function AdminRoute({ children }) {
 }
 
 function App() {
+    const { token } = useAuth();
     const { pathname } = useLocation();
 
     useEffect(() => {
@@ -52,10 +53,10 @@ function App() {
                 <Route path="/san-pham" element={<Products />} />
                 <Route path="/san-pham/:id" element={<ProductDetail />} />
                 <Route path="/gio-hang" element={<Cart />} />
-                <Route path="/dat-hang" element={<Checkout />} />
+                <Route path="/dat-hang" element={<Checkout key={token || "guest"} />} />
                 <Route path="/dang-nhap" element={<Login />} />
                 <Route path="/dang-ky" element={<Register />} />
-                <Route path="/tai-khoan" element={<AccountPage />} />
+                <Route path="/tai-khoan" element={<AccountPage key={token || "guest"} />} />
                 <Route path="/quen-mat-khau" element={<ForgotPassword />} />
                 <Route path="/admin/mo-rong" element={<AdminRoute><AdminExtras/></AdminRoute>} />
 

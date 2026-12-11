@@ -1006,7 +1006,7 @@ router.post(
             // Giới hạn kích thước dữ liệu đăng nhập
             if (
                 Buffer.byteLength(password, "utf8")
-                > 1024
+                > 72
             ) {
 
                 return fail(

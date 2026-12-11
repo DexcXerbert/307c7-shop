@@ -16,10 +16,10 @@ router.get("/", (req, res) => {
 
     const { search, category, page = 1, limit } = req.query;
 
-    const currentPage = Math.max(1, Number(page) || 1);
+    const currentPage = Math.min(1000000, Math.max(1, Math.floor(Number(page) || 1)));
     const parsedLimit = limit === undefined || limit === "" || limit === "all"
         ? 100
-        : Math.min(200, Math.max(1, Number(limit) || 100));
+        : Math.min(200, Math.max(1, Math.floor(Number(limit) || 100)));
     const offset = (currentPage - 1) * parsedLimit;
 
     let sql = `
@@ -201,7 +201,7 @@ async function saveProduct(req,res) {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const price = Number(body.price);
     const stock = Number(body.stock ?? 0);
-    if (!name || name.length > 200 || body.price == null || body.price === "" || !Number.isFinite(price) || price < 0 || price > 9999999999.99 || !Number.isInteger(stock) || stock < 0 || stock > 2147483647) reject(400,"Thông tin sản phẩm không hợp lệ.");
+    if (!name || name.length > 200 || body.price == null || body.price === "" || !Number.isFinite(price) || price <= 0 || price > 9999999999.99 || !Number.isInteger(stock) || stock < 0 || stock > 2147483647) reject(400,"Thông tin sản phẩm không hợp lệ.");
     const productId = await tx(async conn => {
         let old = {};
         if (editing) {

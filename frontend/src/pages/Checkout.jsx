@@ -27,9 +27,29 @@ function Checkout() {
 
     const [loading, setLoading] = useState(false);
     const [addresses,setAddresses]=useState([]),[vouchers,setVouchers]=useState([]),[voucherCode,setVoucherCode]=useState(''),[quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState(''),[payment,setPayment]=useState('COD');
-    useEffect(()=>{if(!token)return;let active=true;Promise.all([shopAPI('/addresses',token),shopAPI('/vouchers',token)]).then(([a,v])=>{if(active){setAddresses(a.addresses);setVouchers(v.vouchers);}}).catch(()=>{});return()=>{active=false;};},[token]);
-    useEffect(()=>{setQuote(null);},[voucherCode,cart]);
-    async function applyVoucher(){setQuoteError('');setQuote(null);try{const d=await shopAPI('/voucher-quote',token,'POST',{code:voucherCode,items:cart.map(i=>({product_id:Number(i.id),quantity:Number(i.quantity)}))});setQuote(d);}catch(e){setQuoteError(e.message);}}
+    const [extrasError,setExtrasError]=useState('');
+    const [extrasRevision,setExtrasRevision]=useState(0);
+    useEffect(()=>{
+        setAddresses([]);setVouchers([]);setExtrasError('');
+        if(!token)return;
+        const controller=new AbortController(), signal=controller.signal;
+        Promise.allSettled([shopAPI('/addresses',token,'GET',undefined,signal),shopAPI('/vouchers',token,'GET',undefined,signal)]).then(([a,v])=>{
+            if(signal.aborted)return;
+            if(a.status==='fulfilled')setAddresses(a.value.addresses||[]);
+            if(v.status==='fulfilled')setVouchers(v.value.vouchers||[]);
+            setExtrasError([a,v].filter(r=>r.status==='rejected').map(r=>r.reason.message).join(' | '));
+        });
+        return()=>controller.abort();
+    },[token,extrasRevision]);
+    const quoteSeq = useRef(0);
+    const [quoteBusy,setQuoteBusy] = useState(false);
+    useEffect(()=>{quoteSeq.current++;setQuote(null);setQuoteBusy(false);setQuoteError('');},[voucherCode,cart,token]);
+    async function applyVoucher(){
+        const seq=++quoteSeq.current;setQuoteBusy(true);setQuoteError('');setQuote(null);
+        try {const d=await shopAPI('/voucher-quote',token,'POST',{code:voucherCode,items:cart.map(i=>({product_id:Number(i.id),quantity:Number(i.quantity)}))});if(seq===quoteSeq.current)setQuote(d);}
+        catch(e){if(seq===quoteSeq.current)setQuoteError(e.message);}
+        finally{if(seq===quoteSeq.current)setQuoteBusy(false);}
+    }
 
     const submitting = useRef(false);
     const [eta,setEta] = useState(null);
@@ -113,8 +133,13 @@ function Checkout() {
             return;
         }
 
-        if (!form.fullName.trim() || form.fullName.trim().length > 100 || !form.address.trim()) {
+        if (!form.fullName.trim() || form.fullName.trim().length > 100 || !form.address.trim() || form.address.trim().length > 1000) {
             setError("Vui lòng nhập họ tên hợp lệ và địa chỉ nhận hàng.");
+            return;
+        }
+
+        if (voucherCode.trim() && (!quote || quote.code !== voucherCode.trim().toUpperCase() || quoteBusy)) {
+            setError("Vui lòng áp dụng voucher hợp lệ trước khi đặt hàng hoặc xóa mã giảm giá.");
             return;
         }
 
@@ -284,6 +309,7 @@ function Checkout() {
                 Thông tin đặt hàng
             </h2>
 
+            {extrasError && <div className="alert alert-warning">Không tải được một số dữ liệu địa chỉ/voucher: {extrasError} <button type="button" className="btn btn-sm btn-outline-secondary" onClick={()=>setExtrasRevision(v=>v+1)}>Tải lại</button></div>}
             <form onSubmit={handleSubmit}>
                 <div className="row g-4">
                     {/* THÔNG TIN NGƯỜI NHẬN */}
@@ -399,6 +425,11 @@ function Checkout() {
                                     </span>
                                 </label>
                                 <label className="payment-option"><input type="radio" name="payment" value="QR_DEMO" checked={payment==="QR_DEMO"} onChange={()=>setPayment("QR_DEMO")}/><span>Thanh toán QR mô phỏng (không chuyển tiền thật)</span></label>
+                                {payment === "QR_DEMO" && <div className="border rounded bg-white p-3 mt-3 text-center">
+                                    <img src="/anhqrdemo.jpg" width="200" height="200" className="img-fluid rounded" alt="QR minh họa"/>
+                                    <p className="mt-2 mb-1">Tổng dự kiến: <strong className="text-danger">{formatPrice(quote?.total ?? cartTotal)}</strong></p>
+                                    <small className="text-muted">Đặt hàng để nhận mã đơn và tổng tiền chính thức. Không chuyển tiền thật.</small>
+                                </div>}
                             </div>
 
                             {/* THÔNG BÁO LỖI + NÚT CHUYỂN ĐĂNG NHẬP / ĐĂNG KÝ */}
@@ -432,7 +463,7 @@ function Checkout() {
                                 className="btn btn-danger w-100 mt-4 py-2 fw-bold"
                                 disabled={loading}
                             >
-                                {loading ? "Đang xử lý đơn hàng..." : "Xác nhận đặt hàng"}
+                                {loading ? "Đang xử lý đơn hàng..." : payment === "QR_DEMO" ? "Đặt hàng và tiếp tục thanh toán QR" : "Xác nhận đặt hàng"}
                             </button>
                         </div>
                     </div>
@@ -474,7 +505,7 @@ function Checkout() {
                             <hr />
 
                             <div className="order-eta mb-3"><i className="bi bi-truck me-2"/><span>{eta ? <>Dự kiến giao: <strong>{deliveryLabel(eta)}</strong> ({eta.min_days}–{eta.max_days} ngày)</> : etaError ? 'Chưa tải được thời gian dự kiến.' : form.address.trim() ? 'Đang tính thời gian giao...' : 'Nhập địa chỉ để xem thời gian giao dự kiến.'}<small className="d-block">Giao hàng mô phỏng, không phải cam kết vận chuyển.</small></span></div>
-                            <div className="border rounded p-3 mb-3"><label>Mã giảm giá</label><div className="input-group"><input className="form-control" maxLength={32} value={voucherCode} onChange={e=>setVoucherCode(e.target.value.toUpperCase())} placeholder="Nhập voucher"/><button className="btn btn-outline-danger" type="button" disabled={!token||!voucherCode.trim()} onClick={applyVoucher}>Áp dụng</button></div>{vouchers.length>0&&<select className="form-select mt-2" value={vouchers.some(v=>v.code===voucherCode)?voucherCode:''} onChange={e=>setVoucherCode(e.target.value)}><option value="">Chọn voucher có sẵn</option>{vouchers.map(v=><option key={v.code}>{v.code}</option>)}</select>}{quoteError&&<small className="text-danger">{quoteError}</small>}{quote&&<p className="text-success mb-0">Dự kiến giảm {formatPrice(quote.discount)}</p>}</div>
+                            <div className="border rounded p-3 mb-3"><label>Mã giảm giá</label><div className="input-group"><input className="form-control" maxLength={32} value={voucherCode} onChange={e=>setVoucherCode(e.target.value.toUpperCase())} placeholder="Nhập voucher"/><button className="btn btn-outline-danger" type="button" disabled={!token||!voucherCode.trim()||quoteBusy||loading} onClick={applyVoucher}>{quoteBusy?"Đang kiểm tra...":"Áp dụng"}</button></div>{vouchers.length>0&&<select className="form-select mt-2" value={vouchers.some(v=>v.code===voucherCode)?voucherCode:''} onChange={e=>setVoucherCode(e.target.value)}><option value="">Chọn voucher có sẵn</option>{vouchers.map(v=><option key={v.code}>{v.code}</option>)}</select>}{quoteError&&<small className="text-danger">{quoteError}</small>}{quote&&<p className="text-success mb-0">Dự kiến giảm {formatPrice(quote.discount)}</p>}</div>
                             <div className="checkout-total">
                                 <span>Tổng dự kiến</span>
 

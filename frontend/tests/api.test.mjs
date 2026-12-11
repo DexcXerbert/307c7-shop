@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const source = await readFile(new URL('../src/services/api.js',import.meta.url),'utf8');
+const load = async prod => import('data:text/javascript;base64,'+Buffer.from(source.replaceAll('import.meta.env',JSON.stringify({PROD:prod,VITE_API_URL:'http://localhost:3000/api/'}))).toString('base64'));
+const api=await load(true);
+test('production uses same origin even when dev URL is set', async()=>{globalThis.fetch=async(url,opt)=>{assert.equal(url,'/api/shop/reviews/7');assert.equal(opt.cache,'no-store');return new Response(JSON.stringify({stats:{count:0}}));};assert.equal((await api.shopAPI('/reviews/7')).stats.count,0);});
+test('dev honors configured base URL',async()=>{const dev=await load(false);globalThis.fetch=async url=>{assert.equal(url,'http://localhost:3000/api/products');return new Response('{}');};await dev.getProducts();});
+test('network error identifies failing endpoint',async()=>{globalThis.fetch=async()=>{throw new TypeError('Failed to fetch');};await assert.rejects(api.shopAPI('/favorites','test'),e=>e.status===0&&e.message.includes('GET /api/shop/favorites'));});
+test('HTTP schema error retains status and route',async()=>{globalThis.fetch=async()=>new Response(JSON.stringify({message:'Migration missing',code:'SCHEMA_NOT_READY'}),{status:503});await assert.rejects(api.shopAPI('/reviews/7'),e=>e.status===503&&e.data.code==='SCHEMA_NOT_READY'&&e.message.includes('reviews/7'));});
+test('HTML gateway response reports HTTP status',async()=>{globalThis.fetch=async()=>new Response('<html>gateway</html>',{status:502});await assert.rejects(api.shopAPI('/reviews/7'),e=>e.status===502&&e.message.includes('HTML'));});
+test('aborted read is cancelled, not presented as transport error',async()=>{const c=new AbortController();globalThis.fetch=async(url,opt)=>{assert.equal(opt.signal.aborted,true);throw new DOMException('Aborted','AbortError');};c.abort();await assert.rejects(api.shopAPI('/reviews/7',undefined,'GET',undefined,c.signal),e=>e.name==='AbortError');});
+test('POST is never retried automatically after network failure',async()=>{let count=0;globalThis.fetch=async()=>{count++;throw new TypeError('Failed');};await assert.rejects(api.createOrder({},'test'));assert.equal(count,1);});

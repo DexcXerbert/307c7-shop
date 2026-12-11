@@ -1,19 +1,6 @@
--- ==========================================
--- DATABASE WEBSITE 307C7
--- NÂNG CẤP XÁC THỰC EMAIL VÀ BẢO MẬT
--- KHÔNG XÓA DỮ LIỆU CŨ
--- ==========================================
-
--- ==========================================
--- 1. TẠO VÀ SỬ DỤNG DATABASE
--- ==========================================
-
-CREATE DATABASE IF NOT EXISTS db_307c7
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
-
+-- Khởi tạo database MỚI. Với Railway đang chạy, dùng backend/migrations/005_upgrade_all.sql.
+CREATE DATABASE IF NOT EXISTS db_307c7 CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE db_307c7;
-
 SET @dbname = DATABASE();
 
 -- ==========================================
@@ -286,10 +273,66 @@ CREATE TABLE IF NOT EXISTS order_items (
 
 ) ENGINE=InnoDB;
 
+-- Chạy trên đúng schema DB_NAME hiện tại. Sao lưu trước. Không DROP/TRUNCATE.
+SET @schema_name = DATABASE();
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='users' AND COLUMN_NAME='session_version'), 'SELECT 1', 'ALTER TABLE users ADD COLUMN session_version INT NOT NULL DEFAULT 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='stock_reserved'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN stock_reserved TINYINT(1) NOT NULL DEFAULT 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='subtotal'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN subtotal DECIMAL(12,2) DEFAULT NULL');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='discount_amount'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN discount_amount DECIMAL(12,2) NOT NULL DEFAULT 0');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='voucher_code'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN voucher_code VARCHAR(32) DEFAULT NULL');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='payment_method'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN payment_method ENUM(''COD'',''QR_DEMO'') NOT NULL DEFAULT ''COD''');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='orders' AND COLUMN_NAME='payment_status'), 'SELECT 1', 'ALTER TABLE orders ADD COLUMN payment_status ENUM(''unpaid'',''paid_demo'',''refunded_demo'') NOT NULL DEFAULT ''unpaid''');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+SET @sql = IF(EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=@schema_name AND TABLE_NAME='order_items' AND COLUMN_NAME='product_code'), 'SELECT 1', 'ALTER TABLE order_items ADD COLUMN product_code VARCHAR(32) DEFAULT NULL');
+PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+CREATE TABLE IF NOT EXISTS questions (
+ id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NULL, author VARCHAR(100) NOT NULL, question VARCHAR(1000) NOT NULL, answer VARCHAR(2000) NULL, answered_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS addresses (
+ id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, receiver_name VARCHAR(100) NOT NULL, phone VARCHAR(15) NOT NULL, address VARCHAR(1000) NOT NULL, label VARCHAR(60) NOT NULL DEFAULT 'Nhà',
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS favorites (
+ user_id INT NOT NULL, product_id INT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(user_id,product_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS reviews (
+ id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, product_id INT NOT NULL, rating TINYINT UNSIGNED NOT NULL, comment VARCHAR(1000) NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE KEY uq_review(user_id,product_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY(product_id) REFERENCES products(id) ON DELETE CASCADE, CHECK(rating BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS vouchers (
+ code VARCHAR(32) PRIMARY KEY, kind ENUM('fixed','percent') NOT NULL, value DECIMAL(12,2) NOT NULL, min_order DECIMAL(12,2) NOT NULL DEFAULT 0, max_discount DECIMAL(12,2) DEFAULT NULL, max_uses INT NOT NULL DEFAULT 100, used_count INT NOT NULL DEFAULT 0, active TINYINT(1) NOT NULL DEFAULT 1, expires_at DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS notifications (
+ id INT AUTO_INCREMENT PRIMARY KEY, user_id INT NOT NULL, order_id INT NULL, message VARCHAR(255) NOT NULL, read_at DATETIME NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX(user_id,id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS return_requests (
+ id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL UNIQUE, user_id INT NOT NULL, reason VARCHAR(1000) NOT NULL, status ENUM('pending','approved','rejected','received') NOT NULL DEFAULT 'pending', admin_note VARCHAR(1000) NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP, FOREIGN KEY(order_id) REFERENCES orders(id) ON DELETE CASCADE, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS password_resets (
+ user_id INT PRIMARY KEY, otp_hash CHAR(64) NOT NULL, expires_at DATETIME NOT NULL, attempts INT NOT NULL DEFAULT 0, last_sent_at DATETIME NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS product_images (
+    id CHAR(64)
+        CHARACTER SET ascii
+        COLLATE ascii_bin
+        PRIMARY KEY,
 
--- ==========================================
--- 6. THÊM DANH MỤC SẢN PHẨM
--- ==========================================
+    mime_type VARCHAR(32) NOT NULL,
+
+    image_data MEDIUMBLOB NOT NULL,
+
+    created_at TIMESTAMP NOT NULL
+        DEFAULT CURRENT_TIMESTAMP
+
+) ENGINE=InnoDB;
+
 
 INSERT IGNORE INTO categories (
     name,
@@ -774,370 +817,232 @@ WHERE NOT EXISTS (
        OR p.name = v.name
 );
 
+INSERT IGNORE INTO vouchers(code,kind,value,min_order,max_discount,max_uses) VALUES ('SINHVIEN10','percent',10,1000000,200000,100),('307C750K','fixed',50000,500000,NULL,100);
 
--- ==========================================
--- 8. ĐỒNG BỘ DỮ LIỆU SẢN PHẨM CŨ
--- ==========================================
-
-UPDATE products
-SET
-    image = '/anhlaptop/laptop1.png',
-
-    brand = COALESCE(
-        brand,
-        'lenovo'
-    ),
-
-    old_price = COALESCE(
-        old_price,
-        18000000.00
-    ),
-
-    discount = COALESCE(
-        discount,
-        'Giảm 17%'
-    ),
-
-    sold = IF(
-        sold = 0,
-        5,
-        sold
-    )
-
-WHERE id > 0
-  AND name = 'Laptop Lenovo IdeaPad 5';
-
-
-UPDATE products
-SET
-    image = '/anhlaptop/chuot.png',
-
-    brand = COALESCE(
-        brand,
-        'phukien'
-    ),
-
-    old_price = COALESCE(
-        old_price,
-        450000.00
-    ),
-
-    discount = COALESCE(
-        discount,
-        'Giảm 22%'
-    ),
-
-    sold = IF(
-        sold = 0,
-        12,
-        sold
-    )
-
-WHERE id > 0
-  AND name = 'Chuột Logitech G102';
-
-
--- Đồng bộ đường dẫn ảnh
-
-UPDATE products
-SET image = CONCAT('/', image)
-
-WHERE id > 0
-  AND image IS NOT NULL
-  AND image != ''
-  AND image NOT LIKE '/%'
-  AND image NOT LIKE 'http%';
-
-
--- ==========================================
--- 9. KIỂM TRA CẤU TRÚC DATABASE
--- ==========================================
-
-SHOW TABLES;
-
-DESCRIBE users;
-
-DESCRIBE categories;
-
-DESCRIBE products;
-
-DESCRIBE orders;
-
-DESCRIBE order_items;
-
-DESCRIBE pending_registrations;
-
-
--- ==========================================
--- 10. KIỂM TRA DANH SÁCH NGƯỜI DÙNG
--- KHÔNG HIỂN THỊ MẬT KHẨU ĐÃ BĂM
--- ==========================================
-
-SELECT
-    id,
-    full_name,
-    email,
-    phone,
-    role,
-    email_verified_at,
-
-    CASE
-        WHEN email_verified_at IS NOT NULL
-        THEN 'Đã xác thực'
-
-        ELSE 'Chưa xác thực'
-
-    END AS verification_status,
-
-    created_at
-
-FROM users
-
-ORDER BY id DESC;
-
-
--- ==========================================
--- 11. KIỂM TRA DANH MỤC
--- ==========================================
-
-SELECT * FROM categories;
-
-
--- ==========================================
--- 12. KIỂM TRA SẢN PHẨM
--- ==========================================
-
-SELECT
-    id,
-    category_id,
-    brand,
-    name,
-    price,
-    old_price,
-    discount,
-    sold,
-    stock,
-    image
-
-FROM products
-
-ORDER BY id ASC;
-
-
--- ==========================================
--- 13. KIỂM TRA ĐƠN HÀNG
--- ==========================================
-
-SELECT *
-
-FROM orders
-
-ORDER BY id DESC;
-
-
--- ==========================================
--- 14. KIỂM TRA CHI TIẾT ĐƠN HÀNG
--- ==========================================
-
-SELECT *
-
-FROM order_items
-
-ORDER BY id DESC;
-
-
--- Kiểm tra chi tiết và thành tiền sản phẩm
-
-SELECT
-    o.id AS order_id,
-
-    o.receiver_name,
-
-    oi.product_name,
-
-    oi.quantity,
-
-    oi.unit_price,
-
-    oi.quantity * oi.unit_price AS thanh_tien,
-
-    o.total_amount,
-
-    o.status,
-
-    o.created_at
-
-FROM orders o
-
-JOIN order_items oi
-    ON o.id = oi.order_id
-
-ORDER BY o.id DESC;
-
-
--- ==========================================
--- 15. KIỂM TRA ĐĂNG KÝ CHỜ XÁC THỰC
--- ==========================================
-
-SELECT
-    email,
-
-    full_name,
-
-    phone,
-
-    otp_expires_at,
-
-    otp_attempts,
-
-    last_sent_at,
-
-    created_at,
-
-    CASE
-
-        WHEN otp_expires_at <= NOW()
-        THEN 'OTP đã hết hạn'
-
-        WHEN otp_attempts >= 5
-        THEN 'Đã vượt số lần nhập sai'
-
-        ELSE 'Đang chờ xác thực'
-
-    END AS verification_status
-
-FROM pending_registrations
-
-ORDER BY created_at DESC;
-
-
--- ==========================================
--- 16. THỐNG KÊ TÀI KHOẢN
--- ==========================================
-
--- Tổng số tài khoản chính thức
-
-SELECT COUNT(*) AS total_users
-
-FROM users;
-
-
--- Số tài khoản đã xác thực email
-
-SELECT COUNT(*) AS verified_users
-
-FROM users
-
-WHERE email_verified_at IS NOT NULL;
-
-
--- Số tài khoản chưa xác thực email
-
-SELECT COUNT(*) AS unverified_users
-
-FROM users
-
-WHERE email_verified_at IS NULL;
-
-
--- Số đăng ký đang chờ xác thực
-
-SELECT COUNT(*) AS pending_users
-
-FROM pending_registrations
-
-WHERE otp_expires_at > NOW()
-  AND otp_attempts < 5;
-
-
--- ==========================================
--- 17. THỐNG KÊ WEBSITE
--- ==========================================
-
-SELECT COUNT(*) AS total_products
-FROM products;
-
-SELECT COUNT(*) AS total_categories
-FROM categories;
-
-SELECT COUNT(*) AS total_orders
-FROM orders;
-
-SELECT COUNT(*) AS total_order_items
-FROM order_items;
-
-
--- Tổng doanh thu từ đơn hàng hoàn thành
-
-SELECT
-    COALESCE(
-        SUM(total_amount),
-        0
-    ) AS total_revenue
-
-FROM orders
-
-WHERE status = 'completed';
-
-
--- ==========================================
--- 18. KIỂM TRA TÀI KHOẢN ADMIN
--- ==========================================
-
-SELECT
-    id,
-    full_name,
-    email,
-    role
-
-FROM users
-
-WHERE role = 'admin';
-
-
--- Cấp quyền Admin thủ công khi cần.
--- Thay email bên dưới bằng email tài khoản
--- mà bạn đã xác nhận thuộc về quản trị viên.
--- Bỏ dấu chú thích để thực hiện.
-
--- UPDATE users
--- SET role = 'admin'
--- WHERE email = 'email_admin_cua_ban';
-
-
--- ==========================================
--- 19. DỌN DỮ LIỆU OTP ĐÃ HẾT HẠN
--- ==========================================
-
--- Kiểm tra trước khi xóa
-
-SELECT
-    email,
-    otp_expires_at,
-    otp_attempts
-
-FROM pending_registrations
-
-WHERE otp_expires_at <
-    DATE_SUB(NOW(), INTERVAL 1 DAY);
-
-
--- Chỉ bỏ chú thích và chạy khi muốn
--- dọn dữ liệu đăng ký đã hết hạn hơn 1 ngày.
-
--- DELETE FROM pending_registrations
--- WHERE otp_expires_at <
---     DATE_SUB(NOW(), INTERVAL 1 DAY);
-
-
--- ==========================================
--- 20. KIỂM TRA DATABASE HOÀN TẤT
--- ==========================================
-
+-- Kết quả kiểm tra: missing_columns = 0; expected_tables = 15.
 SELECT DATABASE() AS current_database;
-
-SHOW TABLES;
-
-SELECT
-    'Hoan tat nang cap database 307C7'
-    AS message;
+SELECT COUNT(*) AS expected_tables FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('users','pending_registrations','categories','products','orders','order_items','questions','addresses','favorites','reviews','vouchers','notifications','return_requests','password_resets','product_images');
+SELECT COUNT(*) AS missing_columns FROM (
+SELECT 'users' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'full_name' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'email' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'password_hash' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'email_verified_at' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'role' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'session_version' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'email' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'full_name' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'password_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'registration_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_expires_at' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_attempts' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'last_sent_at' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'name' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'description' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'category_id' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'brand' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'name' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'description' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'price' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'old_price' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'discount' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'sold' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'stock' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'image' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'receiver_name' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'address' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'total_amount' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'status' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'stock_reserved' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'subtotal' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'discount_amount' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'voucher_code' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'payment_method' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'payment_status' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_name' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'quantity' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'unit_price' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_code' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'author' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'question' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'answer' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'answered_at' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'receiver_name' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'address' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'label' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'rating' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'comment' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'code' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'kind' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'value' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'min_order' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'max_discount' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'max_uses' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'used_count' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'active' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'expires_at' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'message' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'read_at' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'reason' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'status' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'admin_note' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'updated_at' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'otp_hash' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'expires_at' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'attempts' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'last_sent_at' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'mime_type' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'image_data' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'created_at' AS column_name
+) AS required_columns LEFT JOIN INFORMATION_SCHEMA.COLUMNS actual ON actual.TABLE_SCHEMA=DATABASE() AND actual.TABLE_NAME=required_columns.table_name AND actual.COLUMN_NAME=required_columns.column_name WHERE actual.COLUMN_NAME IS NULL;
+SELECT required_columns.table_name, required_columns.column_name FROM (
+SELECT 'users' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'full_name' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'email' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'password_hash' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'email_verified_at' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'role' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'users' AS table_name, 'session_version' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'email' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'full_name' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'password_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'registration_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_hash' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_expires_at' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'otp_attempts' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'last_sent_at' AS column_name
+UNION ALL SELECT 'pending_registrations' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'name' AS column_name
+UNION ALL SELECT 'categories' AS table_name, 'description' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'category_id' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'brand' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'name' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'description' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'price' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'old_price' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'discount' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'sold' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'stock' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'image' AS column_name
+UNION ALL SELECT 'products' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'receiver_name' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'address' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'total_amount' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'status' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'stock_reserved' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'subtotal' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'discount_amount' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'voucher_code' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'payment_method' AS column_name
+UNION ALL SELECT 'orders' AS table_name, 'payment_status' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_name' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'quantity' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'unit_price' AS column_name
+UNION ALL SELECT 'order_items' AS table_name, 'product_code' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'author' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'question' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'answer' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'answered_at' AS column_name
+UNION ALL SELECT 'questions' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'receiver_name' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'phone' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'address' AS column_name
+UNION ALL SELECT 'addresses' AS table_name, 'label' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'favorites' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'product_id' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'rating' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'comment' AS column_name
+UNION ALL SELECT 'reviews' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'code' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'kind' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'value' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'min_order' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'max_discount' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'max_uses' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'used_count' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'active' AS column_name
+UNION ALL SELECT 'vouchers' AS table_name, 'expires_at' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'message' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'read_at' AS column_name
+UNION ALL SELECT 'notifications' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'order_id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'reason' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'status' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'admin_note' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'created_at' AS column_name
+UNION ALL SELECT 'return_requests' AS table_name, 'updated_at' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'user_id' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'otp_hash' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'expires_at' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'attempts' AS column_name
+UNION ALL SELECT 'password_resets' AS table_name, 'last_sent_at' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'id' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'mime_type' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'image_data' AS column_name
+UNION ALL SELECT 'product_images' AS table_name, 'created_at' AS column_name
+) AS required_columns LEFT JOIN INFORMATION_SCHEMA.COLUMNS actual ON actual.TABLE_SCHEMA=DATABASE() AND actual.TABLE_NAME=required_columns.table_name AND actual.COLUMN_NAME=required_columns.column_name WHERE actual.COLUMN_NAME IS NULL;
+SELECT TABLE_NAME, ENGINE FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('users','pending_registrations','categories','products','orders','order_items','questions','addresses','favorites','reviews','vouchers','notifications','return_requests','password_resets','product_images') AND ENGINE <> 'InnoDB';
+SELECT INDEX_NAME,NON_UNIQUE,COLUMN_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='users' AND COLUMN_NAME='email';

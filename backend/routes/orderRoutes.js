@@ -71,7 +71,7 @@ router.post("/", authMiddleware, async (req, res) => {
         !receiverName ||
         receiverName.length > 100 ||
         !/^0\d{9}$/.test(phone) ||
-        !address
+        !address || address.length > 1000
     ) {
         return fail(
             res,

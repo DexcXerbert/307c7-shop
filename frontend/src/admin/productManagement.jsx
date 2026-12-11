@@ -138,7 +138,7 @@ function ProductManagement() {
             setError("Vui lòng nhập tên sản phẩm.");
             return;
         }
-        if (!Number.isFinite(Number(form.price)) || Number(form.price) < 0 || form.price === "") {
+        if (!Number.isFinite(Number(form.price)) || Number(form.price) <= 0 || form.price === "") {
             setError("Vui lòng nhập giá sản phẩm hợp lệ.");
             return;
         }

@@ -17,28 +17,22 @@ const authMiddleware = async (req, res, next) => {
 
     const token = authHeader.split(" ")[1];
 
+    let decoded;
     try {
-
-        // Xác thực token
-        const decoded = jwt.verify(
-            token,
-            process.env.JWT_SECRET
-        );
-
-        // Lưu thông tin người dùng vào request
-        const [[user]] = await db.promise().query("SELECT id, email, role, session_version FROM users WHERE id=?", [decoded.id]);
-        if (!user || Number(decoded.version || 0) !== Number(user.session_version)) return res.status(401).json({message:"Phiên đăng nhập hết hiệu lực. Vui lòng đăng nhập lại."});
-        req.user = {...decoded, id:user.id, role:user.role, email:user.email};
-
-        next();
-
+        decoded = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
     } catch (error) {
-
-        return res.status(401).json({
-            status: "error",
-            message: "Token không hợp lệ hoặc đã hết hạn!"
-        });
-
+        return res.status(401).json({status:"error",message:"Token không hợp lệ hoặc đã hết hạn!"});
+    }
+    try {
+        const [[user]] = await db.promise().query("SELECT id, email, role, session_version FROM users WHERE id=?", [decoded.id]);
+        if (!user || Number(decoded.version || 0) !== Number(user.session_version)) {
+            return res.status(401).json({status:"error",message:"Phiên đăng nhập hết hiệu lực. Vui lòng đăng nhập lại."});
+        }
+        req.user = {...decoded, id:user.id, role:user.role, email:user.email};
+        next();
+    } catch (error) {
+        console.error("Auth database error:", error.code || error.name);
+        return res.status(503).json({status:"error",message:"Không thể kiểm tra phiên đăng nhập. Quản trị viên cần kiểm tra MySQL và migration."});
     }
 
 };

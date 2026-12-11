@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import ProductCard from "../components/ProductCard";
 import { getProducts } from "../services/api";
-import { products as fallbackProducts } from "../data/products";
 
 const KNOWN_BRANDS = [
     "lenovo",
@@ -21,8 +20,8 @@ const KNOWN_BRANDS = [
     "jbl"
 ];
 
-function inferBrand(product, matchedStatic) {
-    const rawBrand = String(product.brand || matchedStatic?.brand || "")
+function inferBrand(product) {
+    const rawBrand = String(product.brand || "")
         .trim()
         .toLowerCase();
     if (rawBrand) return rawBrand;
@@ -227,39 +226,14 @@ function Products() {
 
                 if (list.length > 0) {
                     const normalized = list.map((item) => {
-                        const itemName = (item.name || "").trim().toLowerCase();
-                        const matchedStatic = fallbackProducts.find(
-                            (p) =>
-                                String(p.id) === String(item.id) ||
-                                (itemName && p.name.trim().toLowerCase() === itemName)
-                        );
-
-                        const rawImage =
-                            item.image || item.img || item.image_url || "";
-                        const normalizedImage = rawImage
-                            ? rawImage.startsWith("/") || rawImage.startsWith("http")
-                                ? rawImage
-                                : `/${rawImage}`
-                            : matchedStatic?.image || "/anhlaptop/laptop1.png";
-
+                        const rawImage = item.image || item.img || "";
                         return {
-                            ...matchedStatic,
                             ...item,
-                            image: normalizedImage,
-                            brand: inferBrand(item, matchedStatic),
-                            discount:
-                                item.discount !== undefined && item.discount !== null
-                                    ? item.discount
-                                    : matchedStatic?.discount || "",
-                            oldPrice:
-                                item.old_price ??
-                                item.oldPrice ??
-                                matchedStatic?.oldPrice ??
-                                null,
-                            sold:
-                                item.sold !== undefined && item.sold !== null
-                                    ? Number(item.sold)
-                                    : matchedStatic?.sold ?? 0,
+                            image: rawImage ? (rawImage.startsWith("/") || /^https?:\/\//i.test(rawImage) ? rawImage : `/${rawImage}`) : "",
+                            brand: inferBrand(item),
+                            discount: item.discount || "",
+                            oldPrice: item.old_price ?? item.oldPrice ?? null,
+                            sold: Number(item.sold || 0),
                         };
                     });
 

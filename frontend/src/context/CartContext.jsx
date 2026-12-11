@@ -20,9 +20,8 @@ export function CartProvider({ children }) {
             const savedCart =
                 localStorage.getItem("tech4student_cart");
 
-            return savedCart
-                ? JSON.parse(savedCart)
-                : [];
+            const items = savedCart ? JSON.parse(savedCart) : [];
+            return Array.isArray(items) ? items.filter(item => item && Number.isInteger(Number(item.quantity)) && Number(item.quantity)>0).map(item=>({...item,quantity:Number(item.quantity)})) : [];
 
         } catch (error) {
 
@@ -51,6 +50,7 @@ export function CartProvider({ children }) {
     // ==================================
 
     function addToCart(product) {
+        if (Number(product.stock) <= 0) return;
 
         setCart((currentCart) => {
 
@@ -68,7 +68,7 @@ export function CartProvider({ children }) {
 
                         ? {
                             ...item,
-                            quantity: item.quantity + 1
+                            quantity: Math.min(item.quantity + 1, Number(product.stock ?? Infinity))
                         }
 
                         : item
@@ -108,7 +108,7 @@ export function CartProvider({ children }) {
 
                     ? {
                         ...item,
-                        quantity: item.quantity + 1
+                        quantity: Math.min(item.quantity + 1, Math.max(item.quantity, Number(item.stock ?? Infinity)))
                     }
 
                     : item
